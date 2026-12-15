@@ -1,0 +1,1941 @@
+openapi: 3.1.0
+info:
+  title: Kabarindong Sentiment Analysis API
+  version: 1.0.0
+  summary: REST API Analisis Sentimen Berita Online Bahasa Indonesia (Web B2C & Partner API B2B)
+  description: >
+    Kontrak resmi OpenAPI 3.1 untuk platform **Kabarindong** (Tahap 0 — SVM-First).
+    Mendukung autentikasi dua kanal: Supabase Auth JWT (`Authorization: Bearer <token>`)
+    untuk pengguna Web dan API Key (`X-API-Key`) untuk Partner B2B.
+    Seluruh respons error mengikuti standar **RFC 7807 (`application/problem+json`)**
+    dengan jaminan `"credit_charged": false` pada kegagalan validasi/scraping/kuota.
+  contact:
+    name: Tim PjBL Kabarindong
+    email: kabarindonglab@gmail.com
+    url: https://github.com/Gentaa11/kabarindong
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://kabarindong-api.onrender.com
+    description: Server Produksi / Staging (Render Free)
+  - url: http://127.0.0.1:7860
+    description: Server Pengembangan Lokal (FastAPI Uvicorn)
+
+tags:
+  - name: Health
+    description: Pemeriksaan kesehatan layanan, koneksi database, dan status model ML.
+  - name: Analyses
+    description: Endpoint inti `/v1/analyses*` untuk analisis sentimen berita (K1–K8) dan riwayat.
+  - name: Usage
+    description: Informasi saldo kredit Web atau sisa kuota dan rate limit Partner API.
+  - name: Account & Plans
+    description: Profil pengguna terautentikasi dan katalog paket kredit/kuota aktif.
+  - name: Orders
+    description: Alur pemesanan paket kredit sekali beli via QRIS manual.
+  - name: Partner
+    description: Pengajuan organisasi mitra API (*by approval*) dan manajemen `X-API-Key`.
+  - name: Admin
+    description: Antrean verifikasi pembayaran QRIS, persetujuan mitra API, dan log audit.
+  - name: Internal
+    description: Endpoint pemeliharaan terjadwal yang dipicu oleh GitHub Actions Cron.
+
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Cek kesehatan layanan API
+      description: Mengembalikan status layanan, koneksi database, backend model aktif, dan versi model.
+      tags: [Health]
+      security: []
+      responses:
+        "200":
+          description: Layanan sehat dan siap menerima permintaan.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableError"
+
+  /v1/analyses:
+    post:
+      operationId: createUrlAnalysis
+      summary: Analisis sentimen artikel berita dari URL
+      description: >
+        Memvalidasi URL melalui 8 lapis pemeriksaan (termasuk anti-SSRF DNS pinning),
+        mengekstrak artikel berita berbahasa Indonesia, lalu mengembalikan 8 konten inti
+        analisis sentimen (`K1–K8`). Menggunakan cache 24 jam per akun (0 kredit jika cache hit).
+      tags: [Analyses]
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UrlAnalysisRequest"
+      responses:
+        "200":
+          description: Analisis sentimen artikel berhasil.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-Quota-Remaining:
+              $ref: "#/components/headers/X-Quota-Remaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "402":
+          $ref: "#/components/responses/InsufficientCreditError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+        "502":
+          $ref: "#/components/responses/BadGatewayError"
+        "504":
+          $ref: "#/components/responses/GatewayTimeoutError"
+    get:
+      operationId: listAnalyses
+      summary: Daftar riwayat analisis milik akun atau organisasi
+      description: Mengembalikan riwayat analisis terpaginasi dengan opsi filter label sentimen dan pencarian judul/portal.
+      tags: [Analyses]
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+        - name: label
+          in: query
+          description: Filter berdasarkan label sentimen artikel.
+          required: false
+          schema:
+            $ref: "#/components/schemas/SentimentLabel"
+        - name: q
+          in: query
+          description: Kata kunci pencarian pada judul atau nama portal berita.
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+      responses:
+        "200":
+          description: Daftar riwayat analisis berhasil diambil.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedHistoryResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /v1/analyses/text:
+    post:
+      operationId: createTextAnalysis
+      summary: Analisis sentimen dari judul dan teks berita manual
+      description: >
+        Fallback analisis untuk artikel yang terkena paywall, proteksi anti-bot, atau JS-only.
+        Panjang teks wajib antara 100 hingga 10.000 kata dan berbahasa Indonesia.
+      tags: [Analyses]
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextAnalysisRequest"
+      responses:
+        "200":
+          description: Analisis sentimen teks manual berhasil.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-Quota-Remaining:
+              $ref: "#/components/headers/X-Quota-Remaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "402":
+          $ref: "#/components/responses/InsufficientCreditError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /v1/analyses/{id}:
+    get:
+      operationId: getAnalysisDetail
+      summary: Ambil detail lengkap hasil analisis (0 kredit)
+      description: >
+        Mengambil kembali seluruh 8 konten inti (`K1–K8`) dari riwayat analisis tersimpan tanpa
+        memotong kredit. Dilindungi isolasi kepemilikan anti-IDOR.
+      tags: [Analyses]
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID unik hasil analisis.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Detail hasil analisis berhasil diambil.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /v1/usage:
+    get:
+      operationId: getUsage
+      summary: Cek saldo kredit atau sisa kuota API
+      description: Mengembalikan saldo kredit & kredit ditahan (kanal Web) atau sisa kuota, masa aktif, dan rate limit (kanal Partner API).
+      tags: [Usage]
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: Informasi penggunaan dan kuota berhasil diambil.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-Quota-Remaining:
+              $ref: "#/components/headers/X-Quota-Remaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "429":
+          $ref: "#/components/responses/RateLimitedError"
+
+  /me:
+    get:
+      operationId: getCurrentUser
+      summary: Profil pengguna saat ini
+      description: Mengembalikan profil akun terverifikasi, peran (`user`/`admin`), saldo kredit, dan status keanggotaan organisasi Partner API.
+      tags: [Account & Plans]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Profil pengguna berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /plans:
+    get:
+      operationId: listPlans
+      summary: Daftar paket kredit Web & paket kuota Partner API aktif
+      description: Mengembalikan daftar paket aktif yang dapat difilter berdasarkan kanal (`web` atau `api`).
+      tags: [Account & Plans]
+      security: []
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          description: Filter kanal paket (`web` atau `api`).
+          schema:
+            type: string
+            enum: [web, api]
+      responses:
+        "200":
+          description: Daftar paket aktif berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PlanItem"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /orders:
+    post:
+      operationId: createOrder
+      summary: Buat pesanan kredit QRIS baru
+      description: >
+        Membuat pesanan pembayaran QRIS manual dengan nomor `ORD-...`, kode unik pengurang `1–99`
+        anti-bentrok, masa berlaku 24 jam, signed URL gambar QRIS, dan tautan konfirmasi WhatsApp.
+      tags: [Orders]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Pesanan QRIS berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+    get:
+      operationId: listUserOrders
+      summary: Daftar pesanan QRIS milik pengguna
+      description: Mengembalikan seluruh riwayat pesanan paket kredit milik pengguna yang sedang login.
+      tags: [Orders]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Daftar pesanan pengguna berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OrderSummary"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+  /orders/{id}:
+    get:
+      operationId: getOrderDetail
+      summary: Detail instruksi pembayaran pesanan QRIS
+      description: Mengembalikan detail instruksi pembayaran QRIS, nominal persis, countdown kedaluwarsa, tautan WhatsApp, dan signed URL bukti bayar bila tersedia.
+      tags: [Orders]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID pesanan.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detail pesanan berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /orders/{id}/confirm-payment:
+    post:
+      operationId: confirmOrderPayment
+      summary: Konfirmasi pembayaran QRIS & unggah bukti opsional
+      description: >
+        Mengubah status pesanan menjadi `MENUNGGU_VERIFIKASI` dan menerima unggahan bukti transfer
+        opsional berformat JPG/PNG/WebP maksimal 2 MB (divalidasi menggunakan *magic bytes*).
+      tags: [Orders]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID pesanan.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                proof:
+                  type: string
+                  format: binary
+                  description: Gambar bukti transfer opsional (JPG/PNG/WebP, maks. 2 MB).
+                notes:
+                  type: string
+                  maxLength: 300
+                  description: Catatan opsional dari pembayar.
+      responses:
+        "200":
+          description: Konfirmasi pembayaran diterima dan menunggu verifikasi admin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /partner/applications:
+    post:
+      operationId: submitPartnerApplication
+      summary: Ajukan pendaftaran organisasi Partner API
+      description: Mengajukan organisasi baru untuk akses Partner API (*by approval*) dengan status awal `PENDING`.
+      tags: [Partner]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartnerApplicationRequest"
+      responses:
+        "201":
+          description: Pengajuan mitra API berhasil dikirim.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /partner/applications/me:
+    get:
+      operationId: getMyPartnerApplication
+      summary: Cek status pengajuan Partner API milik pengguna
+      description: Mengembalikan status dan detail organisasi Partner API yang terhubung dengan akun pengguna.
+      tags: [Partner]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Status organisasi mitra berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /partner/keys:
+    post:
+      operationId: createPartnerApiKey
+      summary: Terbitkan API key baru (tampil tepat sekali)
+      description: Menerbitkan kunci `sk_test_...` atau `sk_live_...` untuk organisasi berstatus `APPROVED`. Nilai `raw_key` hanya dikembalikan pada respons ini.
+      tags: [Partner]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: API key baru berhasil diterbitkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateApiKeyResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+    get:
+      operationId: listPartnerApiKeys
+      summary: Daftar metadata API key organisasi
+      description: Mengembalikan daftar metadata API key tanpa mengekspos nilai kunci mentah.
+      tags: [Partner]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Daftar metadata API key berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiKeyMetadata"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /partner/keys/{key_id}:
+    delete:
+      operationId: revokePartnerApiKey
+      summary: Cabut API key secara permanen
+      description: Mencabut (`revoke`) API key sehingga tidak lagi dapat digunakan pada permintaan `/v1/*`.
+      tags: [Partner]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          description: UUID API key yang akan dicabut.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: API key berhasil dicabut.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyMetadata"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+
+  /admin/orders:
+    get:
+      operationId: listAdminOrders
+      summary: Antrean verifikasi pesanan QRIS (Admin)
+      description: Mengembalikan daftar pesanan terurut FIFO untuk diverifikasi oleh admin.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter status pesanan (default `MENUNGGU_VERIFIKASI`).
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+      responses:
+        "200":
+          description: Daftar pesanan admin berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminOrdersResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/orders/{id}/approve:
+    post:
+      operationId: approveAdminOrder
+      summary: Setujui pembayaran QRIS secara atomik (Admin)
+      description: Menyetujui pesanan pasca pengecekan mutasi QRIS, menambahkan kredit/kuota secara atomik & idempoten (`FOR UPDATE`), dan mencatat log audit.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID pesanan.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Pesanan berhasil disetujui dan kredit/kuota telah ditambahkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+
+  /admin/orders/{id}/reject:
+    post:
+      operationId: rejectAdminOrder
+      summary: Tolak pembayaran QRIS dengan alasan wajib (Admin)
+      description: Menolak pesanan QRIS, menyimpan alasan penolakan, dan mencatat log audit.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID pesanan.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectReasonRequest"
+      responses:
+        "200":
+          description: Pesanan berhasil ditolak.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderDetailResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "409":
+          $ref: "#/components/responses/ConflictError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /admin/partners:
+    get:
+      operationId: listAdminPartners
+      summary: Daftar pengajuan organisasi Partner API (Admin)
+      description: Mengembalikan daftar organisasi mitra API yang dapat difilter berdasarkan status.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter status pengajuan mitra.
+          schema:
+            $ref: "#/components/schemas/OrganizationStatus"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+      responses:
+        "200":
+          description: Daftar pengajuan mitra berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAdminPartnersResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /admin/partners/{org_id}/approve:
+    post:
+      operationId: approveAdminPartner
+      summary: Setujui pengajuan mitra API & tetapkan kuota awal (Admin)
+      description: Mengubah status organisasi menjadi `APPROVED`, menetapkan paket & kuota awal, dan mencatat log audit.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: org_id
+          in: path
+          required: true
+          description: UUID organisasi.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovePartnerRequest"
+      responses:
+        "200":
+          description: Pengajuan mitra API berhasil disetujui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /admin/partners/{org_id}/reject:
+    post:
+      operationId: rejectAdminPartner
+      summary: Tolak pengajuan mitra API dengan alasan wajib (Admin)
+      description: Mengubah status organisasi menjadi `REJECTED`, mencatat alasan, dan menyimpan log audit.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: org_id
+          in: path
+          required: true
+          description: UUID organisasi.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectReasonRequest"
+      responses:
+        "200":
+          description: Pengajuan mitra API berhasil ditolak.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+        "404":
+          $ref: "#/components/responses/NotFoundError"
+        "422":
+          $ref: "#/components/responses/ValidationProblemError"
+
+  /admin/audit-logs:
+    get:
+      operationId: listAdminAuditLogs
+      summary: Daftar log audit tindakan admin (Admin)
+      description: Mengembalikan log audit terpaginasi untuk seluruh tindakan sensitif admin.
+      tags: [Admin]
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/PageSizeParam"
+      responses:
+        "200":
+          description: Daftar log audit berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAuditLogsResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
+
+  /internal/maintenance/cleanup:
+    post:
+      operationId: runMaintenanceCleanup
+      summary: Eksekusi pembersihan data kedaluwarsa (Internal Cron)
+      description: >
+        Dipanggil terjadwal oleh GitHub Actions untuk melepas reservasi kredit usang (> 5 menit),
+        menandai pesanan QRIS kedaluwarsa (> 24 jam), membersihkan cache analisis (> 24 jam),
+        dan menghapus bucket rate limit lama.
+      tags: [Internal]
+      security:
+        - InternalCronAuth: []
+      responses:
+        "200":
+          description: Pembersihan terjadwal berhasil dijalankan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceCleanupResponse"
+        "401":
+          $ref: "#/components/responses/UnauthorizedError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Supabase Auth Access Token JWT (`Authorization: Bearer <token>`)."
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Partner API Key (`sk_test_...` atau `sk_live_...`).
+    InternalCronAuth:
+      type: apiKey
+      in: header
+      name: X-Internal-Cron-Secret
+      description: Rahasia bersama antara GitHub Actions dan Backend untuk endpoint pemeliharaan.
+
+  headers:
+    X-Request-Id:
+      description: ID unik korelasi log backend.
+      schema:
+        type: string
+        example: req_01JSVM9A2B3C
+    X-RateLimit-Limit:
+      description: Batas maksimum permintaan per menit pada jendela aktif.
+      schema:
+        type: integer
+        example: 10
+    X-RateLimit-Remaining:
+      description: Sisa permintaan yang tersedia pada jendela menit berjalan.
+      schema:
+        type: integer
+        example: 9
+    X-RateLimit-Reset:
+      description: UNIX timestamp (detik) saat jendela rate limit direset.
+      schema:
+        type: integer
+        example: 1765270860
+    X-Quota-Remaining:
+      description: Sisa kredit akun Web atau sisa kuota bulanan Partner API.
+      schema:
+        type: integer
+        example: 2
+    Retry-After:
+      description: Durasi tunggu (detik) sebelum klien mencoba kembali saat terkena HTTP 429.
+      schema:
+        type: integer
+        example: 42
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: Nomor halaman (dimulai dari 1).
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: page_size
+      in: query
+      required: false
+      description: Jumlah item per halaman.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    UnauthorizedError:
+      description: Token JWT, API key, atau secret tidak valid/kedaluwarsa.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    InsufficientCreditError:
+      description: Saldo kredit Web atau kuota Partner API tidak mencukupi (`INSUFFICIENT_CREDIT`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ForbiddenError:
+      description: Akses ditolak (bukan admin, email belum terverifikasi, atau organisasi belum disetujui).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    NotFoundError:
+      description: Sumber daya tidak ditemukan atau bukan milik akun/organisasi ini.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ConflictError:
+      description: Konflik status transaksi (misalnya pesanan sudah diproses atau duplikat pengajuan).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ValidationProblemError:
+      description: "Kegagalan validasi input, URL 8 lapis, kualitas artikel, atau bahasa (`credit_charged: false`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    RateLimitedError:
+      description: Batas frekuensi permintaan terlampaui (`RATE_LIMITED`).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    BadGatewayError:
+      description: Portal berita sumber memblokir akses otomatis (`SOURCE_BLOCKED`) atau tidak dapat dihubungi (`SOURCE_UNREACHABLE`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    ServiceUnavailableError:
+      description: Layanan atau koneksi database sedang tidak tersedia.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    GatewayTimeoutError:
+      description: Portal berita sumber terlalu lama merespons (`SOURCE_TIMEOUT`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+  schemas:
+    SentimentLabel:
+      type: string
+      enum: [positive, neutral, negative]
+
+    OrderStatus:
+      type: string
+      enum:
+        - MENUNGGU_PEMBAYARAN
+        - MENUNGGU_VERIFIKASI
+        - DISETUJUI
+        - DITOLAK
+        - KEDALUWARSA
+
+    OrganizationStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, SUSPENDED]
+
+    ErrorCode:
+      type: string
+      description: Katalog 17 kode error standar PRD/TRD beserta kode error autentikasi & sistem.
+      enum:
+        - INVALID_URL_FORMAT
+        - UNSUPPORTED_SCHEME
+        - BLOCKED_DOMAIN
+        - PRIVATE_ADDRESS
+        - DNS_FAILED
+        - SOURCE_NOT_FOUND
+        - SOURCE_UNREACHABLE
+        - SOURCE_TIMEOUT
+        - SOURCE_BLOCKED
+        - NOT_HTML
+        - NOT_AN_ARTICLE
+        - CONTENT_TOO_SHORT
+        - PAYWALLED
+        - NOT_INDONESIAN
+        - JS_REQUIRED
+        - INSUFFICIENT_CREDIT
+        - RATE_LIMITED
+        - UNAUTHORIZED
+        - EMAIL_NOT_VERIFIED
+        - FORBIDDEN
+        - NOT_FOUND
+        - CONFLICT
+        - VALIDATION_ERROR
+        - INTERNAL_ERROR
+
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance, code, credit_charged, request_id]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://kabarindong.docs/errors/source-blocked
+        title:
+          type: string
+          example: Portal membatasi akses otomatis
+        status:
+          type: integer
+          example: 502
+        detail:
+          type: string
+          example: Portal sumber mengembalikan HTTP 403 atau proteksi anti-bot. Gunakan tab Input Teks Manual.
+        instance:
+          type: string
+          example: /v1/analyses
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        credit_charged:
+          type: boolean
+          example: false
+        request_id:
+          type: string
+          example: req_01JSVM9A2B3C
+
+    HealthResponse:
+      type: object
+      required: [status, database, model_backend, model_version, uptime_seconds]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+          example: ok
+        database:
+          type: string
+          enum: [connected, disconnected]
+          example: connected
+        model_backend:
+          type: string
+          enum: [dummy, svm, indobert]
+          example: svm
+        model_version:
+          type: string
+          example: svm-linear-tfidf-v1.0
+        uptime_seconds:
+          type: integer
+          minimum: 0
+          example: 3600
+
+    UrlAnalysisRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          minLength: 4
+          maxLength: 2048
+          example: https://news.detik.com/berita/d-7654321/contoh
+
+    TextAnalysisRequest:
+      type: object
+      required: [title, content]
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 500
+          example: Harga Beras Naik, Pedagang Mengeluh
+        content:
+          type: string
+          minLength: 100
+          maxLength: 120000
+          description: Teks isi artikel berita berbahasa Indonesia (validasi eksak 100–10.000 kata).
+        portal:
+          type: [string, "null"]
+          maxLength: 120
+          example: detik.com
+        source_url:
+          type: [string, "null"]
+          maxLength: 2048
+          example: https://news.detik.com/berita/d-7654321/contoh
+
+    ArticleStats:
+      type: object
+      required: [word_count, sentence_count, reading_time_minutes, sentiment_density]
+      properties:
+        word_count:
+          type: integer
+          minimum: 0
+          example: 620
+        sentence_count:
+          type: integer
+          minimum: 0
+          example: 28
+        reading_time_minutes:
+          type: integer
+          minimum: 1
+          example: 3
+        sentiment_density:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.61
+
+    ArticleMetadata:
+      type: object
+      required: [url, portal, title, published_at, input_type, stats]
+      properties:
+        url:
+          type: [string, "null"]
+          example: https://news.detik.com/berita/d-7654321/contoh
+        portal:
+          type: [string, "null"]
+          example: detik.com
+        title:
+          type: string
+          example: Harga Beras Naik, Pedagang Mengeluh
+        published_at:
+          type: [string, "null"]
+          format: date-time
+          example: "2026-12-08T08:15:00+07:00"
+        input_type:
+          type: string
+          enum: [url, text]
+          example: url
+        stats:
+          $ref: "#/components/schemas/ArticleStats"
+
+    SentimentProbabilities:
+      type: object
+      required: [positive, neutral, negative]
+      properties:
+        positive:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        neutral:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        negative:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+
+    SentimentSummary:
+      type: object
+      required: [label, confidence, net_tone, intensity, mixed, low_confidence, probabilities]
+      properties:
+        label:
+          $ref: "#/components/schemas/SentimentLabel"
+        confidence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.78
+        net_tone:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+          example: -0.42
+        intensity:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.56
+        mixed:
+          type: boolean
+          example: false
+        low_confidence:
+          type: boolean
+          example: false
+        probabilities:
+          $ref: "#/components/schemas/SentimentProbabilities"
+
+    ClassCounts:
+      type: object
+      required: [positive, neutral, negative]
+      properties:
+        positive:
+          type: integer
+          minimum: 0
+        neutral:
+          type: integer
+          minimum: 0
+        negative:
+          type: integer
+          minimum: 0
+
+    ClassPercentages:
+      type: object
+      required: [positive, neutral, negative]
+      properties:
+        positive:
+          type: number
+          minimum: 0.0
+          maximum: 100.0
+        neutral:
+          type: number
+          minimum: 0.0
+          maximum: 100.0
+        negative:
+          type: number
+          minimum: 0.0
+          maximum: 100.0
+
+    DistributionSummary:
+      type: object
+      required: [counts, percentages]
+      properties:
+        counts:
+          $ref: "#/components/schemas/ClassCounts"
+        percentages:
+          $ref: "#/components/schemas/ClassPercentages"
+
+    SentimentFlowPoint:
+      type: object
+      required: [index, is_title, label, score]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        is_title:
+          type: boolean
+        label:
+          $ref: "#/components/schemas/SentimentLabel"
+        score:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+
+    TermContribution:
+      type: object
+      required: [term, contribution]
+      properties:
+        term:
+          type: string
+          example: naik
+        contribution:
+          type: number
+          example: 0.44
+
+    ExplainabilitySummary:
+      type: object
+      required: [method, top_positive_features, top_negative_features]
+      properties:
+        method:
+          type: string
+          example: linear_svm_coef
+        top_positive_features:
+          type: array
+          items:
+            $ref: "#/components/schemas/TermContribution"
+        top_negative_features:
+          type: array
+          items:
+            $ref: "#/components/schemas/TermContribution"
+
+    RepresentativeSentence:
+      type: object
+      required: [index, text_snippet, margin]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        text_snippet:
+          type: string
+          maxLength: 243
+        margin:
+          type: number
+
+    RepresentativeSentences:
+      type: object
+      required: [positive, negative]
+      properties:
+        positive:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepresentativeSentence"
+        negative:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepresentativeSentence"
+
+    SentenceResult:
+      type: object
+      required: [index, is_title, text_snippet, label, confidence, score, top_terms]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+        is_title:
+          type: boolean
+        text_snippet:
+          type: string
+          maxLength: 243
+        label:
+          $ref: "#/components/schemas/SentimentLabel"
+        confidence:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        score:
+          type: number
+          minimum: -1.0
+          maximum: 1.0
+        top_terms:
+          type: array
+          items:
+            $ref: "#/components/schemas/TermContribution"
+
+    WordCountItem:
+      type: object
+      required: [word, count]
+      properties:
+        word:
+          type: string
+        count:
+          type: integer
+          minimum: 1
+
+    PhraseCountItem:
+      type: object
+      required: [phrase, count]
+      properties:
+        phrase:
+          type: string
+        count:
+          type: integer
+          minimum: 1
+
+    WordcloudItem:
+      type: object
+      required: [text, value]
+      properties:
+        text:
+          type: string
+        value:
+          type: integer
+          minimum: 1
+
+    LexicalAnalysis:
+      type: object
+      required: [min_sentences_threshold, sufficient_sentences, top_words, ngrams, wordcloud]
+      properties:
+        min_sentences_threshold:
+          type: integer
+          example: 3
+        sufficient_sentences:
+          type: object
+          required: [positive, negative]
+          properties:
+            positive:
+              type: boolean
+            negative:
+              type: boolean
+        top_words:
+          type: object
+          required: [positive, negative]
+          properties:
+            positive:
+              type: array
+              items:
+                $ref: "#/components/schemas/WordCountItem"
+            negative:
+              type: array
+              items:
+                $ref: "#/components/schemas/WordCountItem"
+        ngrams:
+          type: object
+          required: [bigram, trigram]
+          properties:
+            bigram:
+              type: object
+              required: [positive, negative]
+              properties:
+                positive:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PhraseCountItem"
+                negative:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PhraseCountItem"
+            trigram:
+              type: object
+              required: [positive, negative]
+              properties:
+                positive:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PhraseCountItem"
+                negative:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PhraseCountItem"
+        wordcloud:
+          type: object
+          required: [positive, negative]
+          properties:
+            positive:
+              type: array
+              items:
+                $ref: "#/components/schemas/WordcloudItem"
+            negative:
+              type: array
+              items:
+                $ref: "#/components/schemas/WordcloudItem"
+
+    AnalysisResponse:
+      type: object
+      required:
+        - id
+        - schema_version
+        - model_version
+        - cached
+        - article
+        - sentiment
+        - distribution
+        - sentiment_flow
+        - explainability
+        - representative_sentences
+        - sentences
+        - lexical
+        - processing_time_ms
+        - created_at
+      properties:
+        id:
+          type: string
+          example: anl_01JSVM8X2K9M
+        schema_version:
+          type: string
+          example: "1.0"
+        model_version:
+          type: string
+          example: svm-linear-tfidf-v1.0
+        cached:
+          type: boolean
+          example: false
+        article:
+          $ref: "#/components/schemas/ArticleMetadata"
+        sentiment:
+          $ref: "#/components/schemas/SentimentSummary"
+        distribution:
+          $ref: "#/components/schemas/DistributionSummary"
+        sentiment_flow:
+          type: array
+          items:
+            $ref: "#/components/schemas/SentimentFlowPoint"
+        explainability:
+          $ref: "#/components/schemas/ExplainabilitySummary"
+        representative_sentences:
+          $ref: "#/components/schemas/RepresentativeSentences"
+        sentences:
+          type: array
+          items:
+            $ref: "#/components/schemas/SentenceResult"
+        lexical:
+          $ref: "#/components/schemas/LexicalAnalysis"
+        processing_time_ms:
+          type: integer
+          minimum: 0
+          example: 1450
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-09T09:00:00+07:00"
+
+    AnalysisHistoryItem:
+      type: object
+      required: [id, input_type, portal, title, label, confidence, mixed, low_confidence, created_at]
+      properties:
+        id:
+          type: string
+        input_type:
+          type: string
+          enum: [url, text]
+        portal:
+          type: [string, "null"]
+        title:
+          type: string
+        label:
+          $ref: "#/components/schemas/SentimentLabel"
+        confidence:
+          type: number
+        mixed:
+          type: boolean
+        low_confidence:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    PaginatedHistoryResponse:
+      type: object
+      required: [items, page, page_size, total_items, total_pages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisHistoryItem"
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+        total_items:
+          type: integer
+          minimum: 0
+        total_pages:
+          type: integer
+          minimum: 0
+
+    UsageResponse:
+      type: object
+      required: [channel, rate_limit_per_minute]
+      properties:
+        channel:
+          type: string
+          enum: [web, api]
+        credit_balance:
+          type: [integer, "null"]
+          minimum: 0
+        credit_reserved:
+          type: [integer, "null"]
+          minimum: 0
+        api_quota_total:
+          type: [integer, "null"]
+          minimum: 0
+        api_quota_used:
+          type: [integer, "null"]
+          minimum: 0
+        api_quota_remaining:
+          type: [integer, "null"]
+          minimum: 0
+        quota_expires_at:
+          type: [string, "null"]
+          format: date-time
+        rate_limit_per_minute:
+          type: integer
+          minimum: 1
+
+    UserProfileResponse:
+      type: object
+      required: [id, email, role, credit_balance, credit_reserved, organization]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [user, admin]
+        credit_balance:
+          type: integer
+          minimum: 0
+        credit_reserved:
+          type: integer
+          minimum: 0
+        organization:
+          oneOf:
+            - $ref: "#/components/schemas/OrganizationResponse"
+            - type: "null"
+
+    PlanItem:
+      type: object
+      required: [id, code, name, channel, price_idr, credits_or_quota, rate_limit_per_minute, is_active]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          example: web_hemat_10
+        name:
+          type: string
+          example: Paket Hemat
+        channel:
+          type: string
+          enum: [web, api]
+        price_idr:
+          type: integer
+          minimum: 0
+          example: 10000
+        credits_or_quota:
+          type: integer
+          minimum: 1
+          example: 10
+        validity_days:
+          type: [integer, "null"]
+          minimum: 1
+        rate_limit_per_minute:
+          type: integer
+          minimum: 1
+        description:
+          type: [string, "null"]
+        is_active:
+          type: boolean
+
+    CreateOrderRequest:
+      type: object
+      required: [plan_id]
+      properties:
+        plan_id:
+          type: string
+          format: uuid
+        org_id:
+          type: [string, "null"]
+          format: uuid
+
+    OrderSummary:
+      type: object
+      required:
+        - id
+        - order_code
+        - plan_name
+        - status
+        - base_amount_idr
+        - unique_code
+        - payable_amount_idr
+        - expires_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        order_code:
+          type: string
+          example: ORD-20261215-0001
+        plan_name:
+          type: string
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        base_amount_idr:
+          type: integer
+          minimum: 0
+        unique_code:
+          type: integer
+          minimum: 1
+          maximum: 99
+        payable_amount_idr:
+          type: integer
+          minimum: 0
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    OrderDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/OrderSummary"
+        - type: object
+          required:
+            - merchant_name
+            - qris_image_url
+            - whatsapp_url
+            - operational_hours
+            - proof_url
+            - rejection_reason
+          properties:
+            merchant_name:
+              type: string
+              example: Kabarindong Digital
+            qris_image_url:
+              type: [string, "null"]
+              format: uri
+            whatsapp_url:
+              type: string
+              format: uri
+            operational_hours:
+              type: string
+              example: 08.00-21.00 WIB (maks. 1x24 jam)
+            proof_url:
+              type: [string, "null"]
+              format: uri
+            rejection_reason:
+              type: [string, "null"]
+
+    PartnerApplicationRequest:
+      type: object
+      required: [name, use_case, contact_email]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        website:
+          type: [string, "null"]
+          maxLength: 300
+        use_case:
+          type: string
+          minLength: 10
+          maxLength: 1000
+        contact_email:
+          type: string
+          format: email
+        requested_plan_code:
+          type: [string, "null"]
+          example: api_sandbox
+
+    OrganizationResponse:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - api_quota_total
+        - api_quota_used
+        - rate_limit_per_minute
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/OrganizationStatus"
+        api_quota_total:
+          type: integer
+          minimum: 0
+        api_quota_used:
+          type: integer
+          minimum: 0
+        quota_expires_at:
+          type: [string, "null"]
+          format: date-time
+        rate_limit_per_minute:
+          type: integer
+          minimum: 1
+        rejection_reason:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+
+    CreateApiKeyRequest:
+      type: object
+      required: [label, environment]
+      properties:
+        label:
+          type: string
+          minLength: 2
+          maxLength: 80
+          example: Dashboard Humas Kampus
+        environment:
+          type: string
+          enum: [test, live]
+
+    ApiKeyMetadata:
+      type: object
+      required: [id, label, environment, key_prefix, created_at, revoked_at, last_used_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        environment:
+          type: string
+          enum: [test, live]
+        key_prefix:
+          type: string
+          example: sk_live_a1b2
+        created_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+
+    CreateApiKeyResponse:
+      allOf:
+        - $ref: "#/components/schemas/ApiKeyMetadata"
+        - type: object
+          required: [raw_key]
+          properties:
+            raw_key:
+              type: string
+              description: Nilai API key mentah — hanya ditampilkan tepat sekali saat pembuatan.
+
+    RejectReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+
+    ApprovePartnerRequest:
+      type: object
+      required: [plan_id]
+      properties:
+        plan_id:
+          type: string
+          format: uuid
+        api_quota_total:
+          type: [integer, "null"]
+          minimum: 1
+        quota_expires_at:
+          type: [string, "null"]
+          format: date-time
+
+    PaginatedAdminOrdersResponse:
+      type: object
+      required: [items, page, page_size, total_items, total_pages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderDetailResponse"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+
+    PaginatedAdminPartnersResponse:
+      type: object
+      required: [items, page, page_size, total_items, total_pages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationResponse"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+
+    AuditLogItem:
+      type: object
+      required: [id, actor_user_id, action, target_type, target_id, metadata, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_user_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          example: ORDER_APPROVED
+        target_type:
+          type: string
+          example: order
+        target_id:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+
+    PaginatedAuditLogsResponse:
+      type: object
+      required: [items, page, page_size, total_items, total_pages]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogItem"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+
+    MaintenanceCleanupResponse:
+      type: object
+      required:
+        - released_reservations
+        - expired_orders
+        - purged_cache_entries
+        - purged_rate_limit_buckets
+      properties:
+        released_reservations:
+          type: integer
+          minimum: 0
+        expired_orders:
+          type: integer
+          minimum: 0
+        purged_cache_entries:
+          type: integer
+          minimum: 0
+        purged_rate_limit_buckets:
+          type: integer
+          minimum: 0
