@@ -723,7 +723,7 @@ export const MOCK_PLANS: PlanItem[] = [
   },
   {
     id: "11111111-1111-4111-8111-111111111104",
-    code: "api_basic",
+    code: "api_basic_2000",
     name: "Partner API Basic",
     channel: "api",
     price_idr: 149000,
