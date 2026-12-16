@@ -3,13 +3,14 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, FileText, Globe, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, FileText, Globe, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { ErrorBannerWithFallback } from "@/components/ErrorBannerWithFallback";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  MOCK_ANALYSIS_INSUFFICIENT_POS,
-  MOCK_ANALYSIS_SUFFICIENT,
-} from "@/lib/mockData";
+  ApiProblemError,
+  createTextAnalysis,
+  createUrlAnalysis,
+} from "@/lib/apiClient";
 import type { ProblemDetails } from "@/lib/types";
 
 type InputTab = "url" | "text";
@@ -36,6 +37,31 @@ function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
+}
+
+function toProblemDetails(err: unknown, instance: string): ProblemDetails {
+  if (err instanceof ApiProblemError) {
+    return {
+      type: `https://kabarindong.docs/errors/${err.code.toLowerCase().replace(/_/g, "-")}`,
+      title: err.title,
+      status: err.status,
+      detail: err.detail,
+      instance: err.instance || instance,
+      code: err.code,
+      credit_charged: err.creditCharged,
+      request_id: err.requestId,
+    };
+  }
+  return {
+    type: "https://kabarindong.docs/errors/internal-error",
+    title: "Gagal memproses analisis",
+    status: 500,
+    detail: "Terjadi gangguan sementara saat menghubungi server. Silakan coba lagi.",
+    instance,
+    code: "INTERNAL_ERROR",
+    credit_charged: false,
+    request_id: "req_client_error",
+  };
 }
 
 function validateUrlOnClient(raw: string): ProblemDetails | null {
@@ -116,7 +142,8 @@ function validateUrlOnClient(raw: string): ProblemDetails | null {
       type: "https://kabarindong.docs/errors/blocked-domain",
       title: "Domain bukan portal berita",
       status: 422,
-      detail: "Situs media sosial, video, atau marketplace tidak didukung. Gunakan tautan portal berita atau tab Input Teks Manual.",
+      detail:
+        "Situs media sosial, video, atau marketplace tidak didukung. Gunakan tautan portal berita atau tab Input Teks Manual.",
       instance: "/v1/analyses",
       code: "BLOCKED_DOMAIN",
       credit_charged: false,
@@ -129,31 +156,62 @@ function validateUrlOnClient(raw: string): ProblemDetails | null {
 
 export default function HomePage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
 
   const [activeTab, setActiveTab] = useState<InputTab>("url");
   const [urlInput, setUrlInput] = useState("");
   const [titleInput, setTitleInput] = useState("");
   const [contentInput, setContentInput] = useState("");
   const [portalInput, setPortalInput] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<ProblemDetails | null>(null);
 
   const wordCount = useMemo(() => countWords(contentInput), [contentInput]);
   const wordCountValid = wordCount >= MIN_WORDS && wordCount <= MAX_WORDS;
 
-  const handleSubmitUrl = (e: React.FormEvent) => {
+  const ensureLoggedIn = (instance: string): boolean => {
+    if (user) return true;
+    setProblem({
+      type: "https://kabarindong.docs/errors/unauthorized",
+      title: "Silakan masuk terlebih dahulu",
+      status: 401,
+      detail:
+        "Masuk atau daftar untuk mendapatkan 3 kredit gratis dan mulai menganalisis berita.",
+      instance,
+      code: "UNAUTHORIZED",
+      credit_charged: false,
+      request_id: "req_client_auth",
+    });
+    return false;
+  };
+
+  const handleSubmitUrl = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureLoggedIn("/v1/analyses")) return;
+
     const validationProblem = validateUrlOnClient(urlInput);
     if (validationProblem) {
       setProblem(validationProblem);
       return;
     }
+
     setProblem(null);
-    router.push(`/analyses/detail/?id=${encodeURIComponent(MOCK_ANALYSIS_SUFFICIENT.id)}`);
+    setSubmitting(true);
+    try {
+      const result = await createUrlAnalysis({ url: urlInput.trim() });
+      void refreshProfile();
+      router.push(`/analyses/detail/?id=${encodeURIComponent(result.id)}`);
+    } catch (err) {
+      setProblem(toProblemDetails(err, "/v1/analyses"));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleSubmitText = (e: React.FormEvent) => {
+  const handleSubmitText = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureLoggedIn("/v1/analyses/text")) return;
+
     if (titleInput.trim().length < 5) {
       setProblem({
         type: "https://kabarindong.docs/errors/validation-error",
@@ -195,7 +253,20 @@ export default function HomePage() {
     }
 
     setProblem(null);
-    router.push(`/analyses/detail/?id=${encodeURIComponent(MOCK_ANALYSIS_INSUFFICIENT_POS.id)}`);
+    setSubmitting(true);
+    try {
+      const result = await createTextAnalysis({
+        title: titleInput.trim(),
+        content: contentInput.trim(),
+        portal: portalInput.trim() || null,
+      });
+      void refreshProfile();
+      router.push(`/analyses/detail/?id=${encodeURIComponent(result.id)}`);
+    } catch (err) {
+      setProblem(toProblemDetails(err, "/v1/analyses/text"));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -219,42 +290,52 @@ export default function HomePage() {
       <section aria-label="Form analisis artikel berita" className="mt-10 max-w-3xl">
         <div className="rounded-[24px] bg-mist-gray p-4 sm:p-6">
           {/* Tab Switcher */}
-          <div className="flex flex-wrap items-center gap-2" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "url"}
-              onClick={() => {
-                setActiveTab("url");
-                setProblem(null);
-              }}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] transition cursor-pointer ${
-                activeTab === "url"
-                  ? "bg-ink-black text-paper-white"
-                  : "bg-paper-white text-ink-black hover:bg-fog-white"
-              }`}
-            >
-              <Globe className="h-4 w-4" aria-hidden="true" />
-              Analisis URL
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                disabled={submitting}
+                aria-selected={activeTab === "url"}
+                onClick={() => {
+                  setActiveTab("url");
+                  setProblem(null);
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] transition cursor-pointer disabled:opacity-60 ${
+                  activeTab === "url"
+                    ? "bg-ink-black text-paper-white"
+                    : "bg-paper-white text-ink-black hover:bg-fog-white"
+                }`}
+              >
+                <Globe className="h-4 w-4" aria-hidden="true" />
+                Analisis URL
+              </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "text"}
-              onClick={() => {
-                setActiveTab("text");
-                setProblem(null);
-              }}
-              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] transition cursor-pointer ${
-                activeTab === "text"
-                  ? "bg-ink-black text-paper-white"
-                  : "bg-paper-white text-ink-black hover:bg-fog-white"
-              }`}
-            >
-              <FileText className="h-4 w-4" aria-hidden="true" />
-              Input Teks Manual
-            </button>
+              <button
+                type="button"
+                role="tab"
+                disabled={submitting}
+                aria-selected={activeTab === "text"}
+                onClick={() => {
+                  setActiveTab("text");
+                  setProblem(null);
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] transition cursor-pointer disabled:opacity-60 ${
+                  activeTab === "text"
+                    ? "bg-ink-black text-paper-white"
+                    : "bg-paper-white text-ink-black hover:bg-fog-white"
+                }`}
+              >
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                Input Teks Manual
+              </button>
+            </div>
+
+            {profile && (
+              <span className="text-xs text-slate-gray">
+                Saldo Anda: <strong className="text-ink-black">{profile.credit_balance} kredit</strong>
+              </span>
+            )}
           </div>
 
           {problem && (
@@ -284,22 +365,33 @@ export default function HomePage() {
                   <input
                     id="news-url"
                     type="text"
+                    disabled={submitting}
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
                     placeholder="https://news.detik.com/berita/..."
-                    className="w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3.5 text-[16px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none"
+                    className="w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3.5 text-[16px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink-black px-6 py-3.5 text-[15px] text-paper-white hover:opacity-90 transition cursor-pointer"
+                    disabled={submitting}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink-black px-6 py-3.5 text-[15px] text-paper-white hover:opacity-90 transition cursor-pointer disabled:opacity-60"
                   >
-                    Analisis
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Menganalisis...
+                      </>
+                    ) : (
+                      <>
+                        Analisis
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </>
+                    )}
                   </button>
                 </div>
                 <p className="mt-2 text-xs text-slate-gray">
-                  Validasi 8 lapis otomatis. Portal paywall atau anti-bot? Pindah ke tab Input Teks
-                  Manual.
+                  Validasi 8 lapis otomatis (1 kredit per analisis baru, 0 kredit jika gagal atau
+                  cache 24 jam). Portal paywall/anti-bot? Pindah ke tab Input Teks Manual.
                 </p>
               </div>
             </form>
@@ -313,10 +405,11 @@ export default function HomePage() {
                   id="news-title"
                   type="text"
                   maxLength={500}
+                  disabled={submitting}
                   value={titleInput}
                   onChange={(e) => setTitleInput(e.target.value)}
                   placeholder="Contoh: Harga Beras Naik di Pasar Tradisional..."
-                  className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3 text-[15px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none"
+                  className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3 text-[15px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none disabled:opacity-60"
                 />
               </div>
 
@@ -344,10 +437,11 @@ export default function HomePage() {
                 <textarea
                   id="news-content"
                   rows={7}
+                  disabled={submitting}
                   value={contentInput}
                   onChange={(e) => setContentInput(e.target.value)}
                   placeholder="Tempelkan isi artikel berita minimal 100 kata di sini..."
-                  className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3 text-[15px] leading-relaxed text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none"
+                  className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-3 text-[15px] leading-relaxed text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none disabled:opacity-60"
                 />
               </div>
 
@@ -360,20 +454,31 @@ export default function HomePage() {
                     id="news-portal"
                     type="text"
                     maxLength={120}
+                    disabled={submitting}
                     value={portalInput}
                     onChange={(e) => setPortalInput(e.target.value)}
                     placeholder="mis. kompas.com"
-                    className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-2.5 text-[15px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none"
+                    className="mt-1.5 w-full rounded-[16px] border border-hairline bg-paper-white px-4 py-2.5 text-[15px] text-ink-black placeholder:text-smoke-gray focus:border-ink-black focus:outline-none disabled:opacity-60"
                   />
                 </div>
 
                 <div className="flex items-end">
                   <button
                     type="submit"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink-black px-6 py-3 text-[15px] text-paper-white hover:opacity-90 transition cursor-pointer"
+                    disabled={submitting}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink-black px-6 py-3 text-[15px] text-paper-white hover:opacity-90 transition cursor-pointer disabled:opacity-60"
                   >
-                    Analisis Teks
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Menganalisis...
+                      </>
+                    ) : (
+                      <>
+                        Analisis Teks
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -437,9 +542,7 @@ export default function HomePage() {
 
         <article className="rounded-[24px] bg-blush-peach p-6 text-sienna-brown">
           <p className="text-sm opacity-80">Web B2C &amp; Partner API B2B</p>
-          <h2 className="mt-2 text-[20px] font-medium">
-            Siap untuk Riset &amp; Humas
-          </h2>
+          <h2 className="mt-2 text-[20px] font-medium">Siap untuk Riset &amp; Humas</h2>
           <p className="mt-2 text-[15px] leading-relaxed opacity-90">
             Dibangun dengan kontrak OpenAPI 3.1 dan definisi Polaritas Peristiwa agar evaluasi
             pemberitaan konsisten dan dapat dipertanggungjawabkan.
