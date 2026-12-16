@@ -1,10 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Clock, Code2, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Clock,
+  Code2,
+  Loader2,
+  ShieldCheck,
+} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { MOCK_PLANS } from "@/lib/mockData";
+import { ApiProblemError, createOrder, listPlans } from "@/lib/apiClient";
 import type { PlanItem } from "@/lib/types";
 
 function formatRupiah(amount: number): string {
@@ -34,16 +43,58 @@ const STAGE0_API_FEATURES = [
 ];
 
 export default function PricingPage() {
+  const router = useRouter();
   const { user } = useAuth();
-  const [selectedPlanNotice, setSelectedPlanNotice] = useState<string | null>(null);
 
-  const webPlans = MOCK_PLANS.filter((p) => p.channel === "web" && p.is_active);
-  const apiPlans = MOCK_PLANS.filter((p) => p.channel === "api" && p.is_active);
+  const [plans, setPlans] = useState<PlanItem[]>([]);
+  const [loadingPlans, setLoadingPlans] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [creatingPlanId, setCreatingPlanId] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
-  const handleSelectWebPlan = (plan: PlanItem) => {
-    setSelectedPlanNotice(
-      `Paket "${plan.name}" (${formatRupiah(plan.price_idr)} / ${plan.credits_or_quota} kredit) dipilih. Alur checkout QRIS akan aktif penuh setelah endpoint /orders terhubung.`
-    );
+  const fetchPlans = useCallback(async () => {
+    setLoadingPlans(true);
+    setLoadError(null);
+    try {
+      const res = await listPlans();
+      setPlans(res.items.filter((p) => p.is_active));
+    } catch (err) {
+      if (err instanceof ApiProblemError) {
+        setLoadError(err.detail);
+      } else {
+        setLoadError("Gagal memuat daftar paket dari server. Silakan coba lagi.");
+      }
+    } finally {
+      setLoadingPlans(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchPlans();
+  }, [fetchPlans]);
+
+  const webPlans = plans.filter((p) => p.channel === "web");
+  const apiPlans = plans.filter((p) => p.channel === "api");
+
+  const handleSelectWebPlan = async (plan: PlanItem) => {
+    if (!user) {
+      router.push("/login/");
+      return;
+    }
+    setCreatingPlanId(plan.id);
+    setOrderError(null);
+    try {
+      const order = await createOrder({ plan_id: plan.id });
+      router.push(`/orders/detail/?id=${encodeURIComponent(order.id)}`);
+    } catch (err) {
+      if (err instanceof ApiProblemError) {
+        setOrderError(err.detail);
+      } else {
+        setOrderError("Gagal membuat pesanan QRIS. Silakan coba kembali.");
+      }
+    } finally {
+      setCreatingPlanId(null);
+    }
   };
 
   return (
@@ -60,15 +111,21 @@ export default function PricingPage() {
         </p>
       </header>
 
-      {selectedPlanNotice && (
+      {orderError && (
         <div
-          role="status"
-          className="mt-8 flex flex-col items-start justify-between gap-3 rounded-[20px] border border-hairline bg-fog-white px-5 py-4 text-[15px] text-ink-black sm:flex-row sm:items-center"
+          role="alert"
+          className="mt-8 flex items-start justify-between gap-4 rounded-[20px] border border-sentiment-negative/30 bg-paper-white px-5 py-4 text-[15px] text-ink-black"
         >
-          <span>{selectedPlanNotice}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-sentiment-negative"
+              aria-hidden="true"
+            />
+            <span>{orderError}</span>
+          </div>
           <button
             type="button"
-            onClick={() => setSelectedPlanNotice(null)}
+            onClick={() => setOrderError(null)}
             className="shrink-0 rounded-full border border-ink-black px-4 py-1.5 text-sm text-ink-black hover:bg-mist-gray transition cursor-pointer"
           >
             Tutup
@@ -76,104 +133,67 @@ export default function PricingPage() {
         </div>
       )}
 
-      {/* Bagian 1: Paket Web B2C */}
-      <section className="mt-14" aria-labelledby="heading-b2c">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-sm text-ash-gray">Kanal Web B2C</p>
-            <h2
-              id="heading-b2c"
-              className="font-editorial mt-1 text-[32px] leading-[1.2] tracking-[-0.012em] text-ink-black sm:text-[40px]"
-            >
-              Paket Kredit Sekali Beli
-            </h2>
-          </div>
-          <p className="text-[15px] text-slate-gray">
-            1 kredit = 1 analisis artikel berita baru (URL atau Teks Manual)
-          </p>
+      {loadingPlans ? (
+        <div className="mt-14 flex items-center justify-center gap-3 rounded-[24px] bg-mist-gray p-12 text-slate-gray">
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          <span>Memuat katalog paket dari server...</span>
         </div>
-
-        <div className="mt-8 grid gap-6 md:grid-cols-3">
-          {/* Kartu 1: Bonus Pendaftaran */}
-          <article className="flex flex-col justify-between rounded-[24px] bg-mist-gray p-6 sm:p-8">
-            <div>
-              <p className="text-sm text-ash-gray">Uji Coba Akun Baru</p>
-              <h3 className="mt-2 text-[22px] font-medium text-ink-black">Bonus Pendaftaran</h3>
-              <p className="mt-4 text-[34px] font-medium tracking-tight text-ink-black">
-                Rp0
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="mt-14 rounded-[24px] border border-sentiment-negative/30 bg-paper-white p-8 text-center"
+        >
+          <p className="text-[18px] font-medium text-ink-black">Gagal memuat katalog paket</p>
+          <p className="mt-2 text-[15px] text-slate-gray">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void fetchPlans()}
+            className="mt-5 inline-flex items-center rounded-full bg-ink-black px-5 py-2.5 text-sm text-paper-white hover:opacity-90 transition cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Bagian 1: Paket Web B2C */}
+          <section className="mt-14" aria-labelledby="heading-b2c">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-sm text-ash-gray">Kanal Web B2C</p>
+                <h2
+                  id="heading-b2c"
+                  className="font-editorial mt-1 text-[32px] leading-[1.2] tracking-[-0.012em] text-ink-black sm:text-[40px]"
+                >
+                  Paket Kredit Sekali Beli
+                </h2>
+              </div>
+              <p className="text-[15px] text-slate-gray">
+                1 kredit = 1 analisis artikel berita baru (URL atau Teks Manual)
               </p>
-              <p className="mt-1 text-[15px] text-slate-gray">
-                3 kredit gratis &middot; 1× per akun terverifikasi
-              </p>
-              <p className="mt-4 text-[15px] leading-relaxed text-slate-gray">
-                Otomatis masuk saat Anda verifikasi email atau masuk dengan Google OAuth.
-              </p>
-              <ul className="mt-6 space-y-2.5 text-[15px] text-ink-black/85">
-                {STAGE0_WEB_FEATURES.slice(0, 4).map((feat) => (
-                  <li key={feat} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-ink-black" aria-hidden="true" />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
 
-            <div className="mt-8">
-              <Link
-                href={user ? "/" : "/login/"}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-ink-black px-5 py-3 text-[15px] text-ink-black hover:bg-paper-white transition"
-              >
-                {user ? "Mulai Analisis" : "Daftar & Klaim 3 Kredit"}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
-          </article>
-
-          {/* Kartu 2 & 3: Web Plans dari MOCK_PLANS */}
-          {webPlans.map((plan) => {
-            const isHighlighted = plan.code === "web_reguler_50";
-            const pricePerCredit = Math.round(plan.price_idr / plan.credits_or_quota);
-            return (
-              <article
-                key={plan.id}
-                className={`flex flex-col justify-between rounded-[24px] p-6 sm:p-8 ${
-                  isHighlighted
-                    ? "bg-blush-peach text-sienna-brown"
-                    : "bg-mist-gray text-ink-black"
-                }`}
-              >
+            <div className="mt-8 grid gap-6 md:grid-cols-3">
+              {/* Kartu 1: Bonus Pendaftaran */}
+              <article className="flex flex-col justify-between rounded-[24px] bg-mist-gray p-6 sm:p-8">
                 <div>
-                  <p
-                    className={`text-sm ${
-                      isHighlighted ? "text-sienna-brown/80" : "text-ash-gray"
-                    }`}
-                  >
-                    {isHighlighted ? "Paling Hemat per Analisis" : "Sekali Beli"}
+                  <p className="text-sm text-ash-gray">Uji Coba Akun Baru</p>
+                  <h3 className="mt-2 text-[22px] font-medium text-ink-black">Bonus Pendaftaran</h3>
+                  <p className="mt-4 text-[34px] font-medium tracking-tight text-ink-black">
+                    Rp0
                   </p>
-                  <h3 className="mt-2 text-[22px] font-medium">{plan.name}</h3>
-                  <p className="mt-4 text-[34px] font-medium tracking-tight">
-                    {formatRupiah(plan.price_idr)}
+                  <p className="mt-1 text-[15px] text-slate-gray">
+                    3 kredit gratis &middot; 1× per akun terverifikasi
                   </p>
-                  <p
-                    className={`mt-1 text-[15px] ${
-                      isHighlighted ? "text-sienna-brown/85" : "text-slate-gray"
-                    }`}
-                  >
-                    {plan.credits_or_quota} kredit &middot; ~{formatRupiah(pricePerCredit)}/artikel
+                  <p className="mt-4 text-[15px] leading-relaxed text-slate-gray">
+                    Otomatis masuk saat Anda verifikasi email atau masuk dengan Google OAuth.
                   </p>
-                  {plan.description && (
-                    <p
-                      className={`mt-4 text-[15px] leading-relaxed ${
-                        isHighlighted ? "text-sienna-brown/90" : "text-slate-gray"
-                      }`}
-                    >
-                      {plan.description}
-                    </p>
-                  )}
-                  <ul className="mt-6 space-y-2.5 text-[15px]">
-                    {STAGE0_WEB_FEATURES.map((feat) => (
+                  <ul className="mt-6 space-y-2.5 text-[15px] text-ink-black/85">
+                    {STAGE0_WEB_FEATURES.slice(0, 4).map((feat) => (
                       <li key={feat} className="flex items-start gap-2.5">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-ink-black"
+                          aria-hidden="true"
+                        />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -181,94 +201,170 @@ export default function PricingPage() {
                 </div>
 
                 <div className="mt-8">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectWebPlan(plan)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink-black px-5 py-3 text-[15px] text-paper-white hover:opacity-90 transition cursor-pointer"
+                  <Link
+                    href={user ? "/" : "/login/"}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-ink-black px-5 py-3 text-[15px] text-ink-black hover:bg-paper-white transition"
                   >
-                    Pilih {plan.name}
+                    {user ? "Mulai Analisis" : "Daftar & Klaim 3 Kredit"}
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  </Link>
                 </div>
               </article>
-            );
-          })}
-        </div>
-      </section>
 
-      {/* Bagian 2: Partner API B2B */}
-      <section className="mt-20" aria-labelledby="heading-b2b">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-sm text-ash-gray">Kanal B2B &middot; By Approval Admin</p>
-            <h2
-              id="heading-b2b"
-              className="font-editorial mt-1 text-[32px] leading-[1.2] tracking-[-0.012em] text-ink-black sm:text-[40px]"
-            >
-              Partner REST API (/v1)
-            </h2>
-          </div>
-          <p className="text-[15px] text-slate-gray">
-            Untuk humas kampus, media monitoring, lembaga riset, dan developer
-          </p>
-        </div>
+              {/* Kartu Web Plans dari GET /plans */}
+              {webPlans.map((plan) => {
+                const isHighlighted = plan.code === "web_reguler_50";
+                const pricePerCredit = Math.round(plan.price_idr / plan.credits_or_quota);
+                const isBusy = creatingPlanId === plan.id;
+                return (
+                  <article
+                    key={plan.id}
+                    className={`flex flex-col justify-between rounded-[24px] p-6 sm:p-8 ${
+                      isHighlighted
+                        ? "bg-blush-peach text-sienna-brown"
+                        : "bg-mist-gray text-ink-black"
+                    }`}
+                  >
+                    <div>
+                      <p
+                        className={`text-sm ${
+                          isHighlighted ? "text-sienna-brown/80" : "text-ash-gray"
+                        }`}
+                      >
+                        {isHighlighted ? "Paling Hemat per Analisis" : "Sekali Beli"}
+                      </p>
+                      <h3 className="mt-2 text-[22px] font-medium">{plan.name}</h3>
+                      <p className="mt-4 text-[34px] font-medium tracking-tight">
+                        {formatRupiah(plan.price_idr)}
+                      </p>
+                      <p
+                        className={`mt-1 text-[15px] ${
+                          isHighlighted ? "text-sienna-brown/85" : "text-slate-gray"
+                        }`}
+                      >
+                        {plan.credits_or_quota} kredit &middot; ~{formatRupiah(pricePerCredit)}
+                        /artikel
+                      </p>
+                      {plan.description && (
+                        <p
+                          className={`mt-4 text-[15px] leading-relaxed ${
+                            isHighlighted ? "text-sienna-brown/90" : "text-slate-gray"
+                          }`}
+                        >
+                          {plan.description}
+                        </p>
+                      )}
+                      <ul className="mt-6 space-y-2.5 text-[15px]">
+                        {STAGE0_WEB_FEATURES.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2.5">
+                            <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
 
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
-          {apiPlans.map((plan) => (
-            <article
-              key={plan.id}
-              className="flex flex-col justify-between rounded-[24px] bg-mist-gray p-6 sm:p-8"
-            >
+                    <div className="mt-8">
+                      <button
+                        type="button"
+                        disabled={creatingPlanId !== null}
+                        onClick={() => void handleSelectWebPlan(plan)}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink-black px-5 py-3 text-[15px] text-paper-white hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                      >
+                        {isBusy ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            Membuat Pesanan QRIS...
+                          </>
+                        ) : (
+                          <>
+                            {user ? `Beli ${plan.name} via QRIS` : `Masuk & Pilih ${plan.name}`}
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Bagian 2: Partner API B2B */}
+          <section className="mt-20" aria-labelledby="heading-b2b">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm text-ash-gray">Akses By Approval</p>
-                  <span className="inline-flex items-center gap-1.5 text-sm text-slate-gray">
-                    <Code2 className="h-4 w-4" aria-hidden="true" />
-                    {plan.rate_limit_per_minute} req/menit
-                  </span>
-                </div>
-                <h3 className="mt-2 text-[22px] font-medium text-ink-black">{plan.name}</h3>
-                <p className="mt-4 text-[34px] font-medium tracking-tight text-ink-black">
-                  {formatRupiah(plan.price_idr)}
-                  <span className="text-[16px] font-normal text-slate-gray">
-                    {" "}
-                    / {plan.validity_days ?? 30} hari
-                  </span>
-                </p>
-                <p className="mt-1 text-[15px] text-slate-gray">
-                  Kuota {plan.credits_or_quota.toLocaleString("id-ID")} permintaan analisis
-                </p>
-                {plan.description && (
-                  <p className="mt-4 text-[15px] leading-relaxed text-slate-gray">
-                    {plan.description}
-                  </p>
-                )}
-                <ul className="mt-6 space-y-2.5 text-[15px] text-ink-black/85">
-                  {STAGE0_API_FEATURES.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2.5">
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-ink-black"
-                        aria-hidden="true"
-                      />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="mt-8">
-                <Link
-                  href={user ? "/developer/" : "/login/"}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-ink-black px-5 py-3 text-[15px] text-ink-black hover:bg-paper-white transition"
+                <p className="text-sm text-ash-gray">Kanal B2B &middot; By Approval Admin</p>
+                <h2
+                  id="heading-b2b"
+                  className="font-editorial mt-1 text-[32px] leading-[1.2] tracking-[-0.012em] text-ink-black sm:text-[40px]"
                 >
-                  Ajukan Akses Partner API
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+                  Partner REST API (/v1)
+                </h2>
               </div>
-            </article>
-          ))}
-        </div>
-      </section>
+              <p className="text-[15px] text-slate-gray">
+                Untuk humas kampus, media monitoring, lembaga riset, dan developer
+              </p>
+            </div>
+
+            <div className="mt-8 grid gap-6 md:grid-cols-2">
+              {apiPlans.map((plan) => (
+                <article
+                  key={plan.id}
+                  className="flex flex-col justify-between rounded-[24px] bg-mist-gray p-6 sm:p-8"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm text-ash-gray">Akses By Approval</p>
+                      <span className="inline-flex items-center gap-1.5 text-sm text-slate-gray">
+                        <Code2 className="h-4 w-4" aria-hidden="true" />
+                        {plan.rate_limit_per_minute} req/menit
+                      </span>
+                    </div>
+                    <h3 className="mt-2 text-[22px] font-medium text-ink-black">{plan.name}</h3>
+                    <p className="mt-4 text-[34px] font-medium tracking-tight text-ink-black">
+                      {formatRupiah(plan.price_idr)}
+                      <span className="text-[16px] font-normal text-slate-gray">
+                        {" "}
+                        / {plan.validity_days ?? 30} hari
+                      </span>
+                    </p>
+                    <p className="mt-1 text-[15px] text-slate-gray">
+                      Kuota {plan.credits_or_quota.toLocaleString("id-ID")} permintaan analisis
+                    </p>
+                    {plan.description && (
+                      <p className="mt-4 text-[15px] leading-relaxed text-slate-gray">
+                        {plan.description}
+                      </p>
+                    )}
+                    <ul className="mt-6 space-y-2.5 text-[15px] text-ink-black/85">
+                      {STAGE0_API_FEATURES.map((feat) => (
+                        <li key={feat} className="flex items-start gap-2.5">
+                          <Check
+                            className="mt-0.5 h-4 w-4 shrink-0 text-ink-black"
+                            aria-hidden="true"
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-8">
+                    <Link
+                      href={user ? "/developer/" : "/login/"}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-ink-black px-5 py-3 text-[15px] text-ink-black hover:bg-paper-white transition"
+                    >
+                      Ajukan Akses Partner API
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* Bagian 3: Info Transparan QRIS Manual */}
       <section className="mt-16 rounded-[24px] bg-fog-white p-6 sm:p-8 border border-hairline">
