@@ -12,8 +12,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.admin.orders import router as admin_orders_router
+from app.api.admin.partners import router as admin_partners_router
+from app.api.internal.maintenance import router as internal_maintenance_router
 from app.api.v1.analyses import router as analyses_router
 from app.api.v1.health import router as health_router
+from app.api.v1.usage import router as usage_router
+from app.api.web.account import router as web_account_router
+from app.api.web.orders import router as web_orders_router
+from app.api.web.partner import router as web_partner_router
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, log_http_request
 from app.ml.loader import load_predictor
@@ -125,6 +132,13 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(analyses_router)
+    app.include_router(usage_router)
+    app.include_router(web_account_router)
+    app.include_router(web_orders_router)
+    app.include_router(web_partner_router)
+    app.include_router(admin_orders_router)
+    app.include_router(admin_partners_router)
+    app.include_router(internal_maintenance_router)
 
     return app
 
