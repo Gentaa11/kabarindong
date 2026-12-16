@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Generator
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -19,6 +21,7 @@ from app.core.errors import (
     register_exception_handlers,
 )
 from app.core.logging import JsonLogFormatter
+from app.db.session import get_db
 from app.main import create_app
 from app.schemas.analysis import (
     AnalysisResponse,
@@ -48,14 +51,30 @@ STANDARD_17_CODES: list[ErrorCode] = [
 ]
 
 
+class _HealthyDbStub:
+    def execute(self, _stmt: Any) -> Any:
+        return 1
+
+
+class _BrokenDbStub:
+    def execute(self, _stmt: Any) -> Any:
+        raise RuntimeError("simulated db outage")
+
+
 def test_health_and_swagger_ui_endpoints() -> None:
     app = create_app()
+
+    def _override_db() -> Generator[_HealthyDbStub, None, None]:
+        yield _HealthyDbStub()
+
+    app.dependency_overrides[get_db] = _override_db
     with TestClient(app) as client:
         resp = client.get("/v1/health")
         assert resp.status_code == 200
         assert "X-Request-Id" in resp.headers
         data = resp.json()
         assert data["status"] == "ok"
+        assert data["database"] == "connected"
         assert data["model_backend"] == "dummy"
         assert data["model_version"].startswith("dummy-")
         assert data["uptime_seconds"] >= 0
@@ -65,7 +84,27 @@ def test_health_and_swagger_ui_endpoints() -> None:
 
         openapi_resp = client.get("/openapi.json")
         assert openapi_resp.status_code == 200
-        assert "/v1/health" in openapi_resp.json()["paths"]
+        paths = openapi_resp.json()["paths"]
+        assert "/v1/health" in paths
+        assert "/v1/analyses" in paths
+        assert "/v1/analyses/text" in paths
+        assert "/v1/analyses/{id}" in paths
+
+
+def test_health_returns_503_when_database_unreachable() -> None:
+    app = create_app()
+
+    def _override_broken_db() -> Generator[_BrokenDbStub, None, None]:
+        yield _BrokenDbStub()
+
+    app.dependency_overrides[get_db] = _override_broken_db
+    with TestClient(app) as client:
+        resp = client.get("/v1/health")
+        assert resp.status_code == 503
+        assert resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+        body = resp.json()
+        assert body["status"] == 503
+        assert body["credit_charged"] is False
 
 
 @pytest.mark.parametrize("code", STANDARD_17_CODES)
