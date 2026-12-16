@@ -1,0 +1,29 @@
+name: Daily Maintenance Cleanup
+
+on:
+  schedule:
+    # Setiap hari pukul 02:00 WIB (19:00 UTC)
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    name: Trigger Maintenance Cleanup & Keep Supabase Active
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call POST /internal/maintenance/cleanup
+        env:
+          BACKEND_BASE_URL: ${{ secrets.BACKEND_BASE_URL }}
+          INTERNAL_CRON_SECRET: ${{ secrets.INTERNAL_CRON_SECRET }}
+        run: |
+          if [ -z "$BACKEND_BASE_URL" ] || [ -z "$INTERNAL_CRON_SECRET" ]; then
+            echo "::error::Secrets BACKEND_BASE_URL dan INTERNAL_CRON_SECRET wajib diisi di GitHub Actions Secrets."
+            exit 1
+          fi
+
+          BASE_URL="${BACKEND_BASE_URL%/}"
+          curl --fail --silent --show-error --max-time 90 \
+            -X POST "${BASE_URL}/internal/maintenance/cleanup" \
+            -H "X-Internal-Cron-Secret: ${INTERNAL_CRON_SECRET}" \
+            -H "Accept: application/json"
+          echo ""
