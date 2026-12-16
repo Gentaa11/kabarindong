@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import { getCurrentUser } from "@/lib/apiClient";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import type { UserProfileResponse } from "@/lib/types";
 
 export interface AuthActionResult {
   error: string | null;
@@ -19,9 +21,12 @@ export interface AuthActionResult {
 export interface AuthContextValue {
   user: User | null;
   session: Session | null;
+  profile: UserProfileResponse | null;
+  profileLoading: boolean;
   loading: boolean;
   isAdmin: boolean;
   configured: boolean;
+  refreshProfile: () => Promise<void>;
   signInWithEmail: (
     email: string,
     password: string
@@ -36,7 +41,7 @@ export interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
-function extractIsAdmin(user: User | null): boolean {
+function extractIsAdminFromMetadata(user: User | null): boolean {
   if (!user) return false;
   const appRole = user.app_metadata?.role;
   const userRole = user.user_metadata?.role;
@@ -54,7 +59,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const configured = isSupabaseConfigured();
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfileResponse | null>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(configured);
+
+  const fetchProfile = useCallback(async (activeSession: Session | null) => {
+    if (!activeSession?.access_token) {
+      setProfile(null);
+      setProfileLoading(false);
+      return;
+    }
+    setProfileLoading(true);
+    try {
+      const data = await getCurrentUser();
+      setProfile(data);
+    } catch {
+      // Keep profile null gracefully if backend is cold-starting or user email is unverified
+      setProfile(null);
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    await fetchProfile(session);
+  }, [fetchProfile, session]);
 
   useEffect(() => {
     if (!configured) {
@@ -69,8 +98,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(({ data }) => {
         if (!mounted) return;
-        setSession(data.session ?? null);
-        setUser(data.session?.user ?? null);
+        const currentSession = data.session ?? null;
+        setSession(currentSession);
+        setUser(currentSession?.user ?? null);
         setLoading(false);
       })
       .catch(() => {
@@ -92,6 +122,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.unsubscribe();
     };
   }, [configured]);
+
+  useEffect(() => {
+    void fetchProfile(session);
+  }, [session, fetchProfile]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthActionResult> => {
@@ -149,16 +183,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async (): Promise<void> => {
     if (!configured) return;
+    setProfile(null);
     await getSupabaseClient().auth.signOut();
   }, [configured]);
+
+  const isAdmin =
+    profile?.role === "admin" || extractIsAdminFromMetadata(user);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       session,
+      profile,
+      profileLoading,
       loading,
-      isAdmin: extractIsAdmin(user),
+      isAdmin,
       configured,
+      refreshProfile,
       signInWithEmail,
       signUpWithEmail,
       signInWithGoogle,
@@ -167,8 +208,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       session,
+      profile,
+      profileLoading,
       loading,
+      isAdmin,
       configured,
+      refreshProfile,
       signInWithEmail,
       signUpWithEmail,
       signInWithGoogle,

@@ -3,12 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, Menu, Shield, User as UserIcon, X } from "lucide-react";
+import { Coins, LogOut, Menu, Shield, User as UserIcon, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 
 interface NavItem {
   href: string;
   label: string;
+  authOnly?: boolean;
   adminOnly?: boolean;
 }
 
@@ -16,17 +17,22 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Analisis" },
   { href: "/history/", label: "Riwayat" },
   { href: "/pricing/", label: "Harga" },
+  { href: "/orders/", label: "Pesanan", authOnly: true },
   { href: "/developer/", label: "Developer API" },
   { href: "/admin/", label: "Admin", adminOnly: true },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
-  const { user, loading, isAdmin, signOut } = useAuth();
+  const { user, profile, loading, isAdmin, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    if (item.adminOnly && !isAdmin) return false;
+    if (item.authOnly && !user) return false;
+    return true;
+  });
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -55,7 +61,7 @@ export function Navbar() {
         </Link>
 
         {/* Desktop Nav Links */}
-        <nav aria-label="Navigasi utama" className="hidden items-center gap-7 md:flex">
+        <nav aria-label="Navigasi utama" className="hidden items-center gap-6 md:flex">
           {visibleItems.map((item) => {
             const active = isActive(item.href);
             return (
@@ -76,14 +82,24 @@ export function Navbar() {
         </nav>
 
         {/* Desktop Auth Controls */}
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-2.5 md:flex">
           {loading ? (
             <span className="text-sm text-smoke-gray">Memuat sesi...</span>
           ) : user ? (
             <>
+              {profile && (
+                <Link
+                  href="/pricing/"
+                  title="Saldo kredit analisis Anda — klik untuk beli paket"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-mist-gray px-3.5 py-1.5 text-sm font-medium text-ink-black hover:bg-fog-white border border-hairline transition"
+                >
+                  <Coins className="h-3.5 w-3.5 text-slate-gray" aria-hidden="true" />
+                  <span>{profile.credit_balance} kredit</span>
+                </Link>
+              )}
               <div className="inline-flex items-center gap-2 rounded-full bg-mist-gray px-3.5 py-1.5 text-sm text-ink-black">
                 <UserIcon className="h-3.5 w-3.5 text-slate-gray" aria-hidden="true" />
-                <span className="max-w-[180px] truncate">
+                <span className="max-w-[160px] truncate">
                   {user.user_metadata?.full_name || user.email}
                 </span>
               </div>
@@ -144,9 +160,16 @@ export function Navbar() {
               <p className="text-sm text-smoke-gray">Memuat sesi...</p>
             ) : user ? (
               <div className="flex flex-col gap-3">
-                <p className="truncate text-sm text-slate-gray">
-                  Masuk sebagai <span className="text-ink-black">{user.email}</span>
-                </p>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="truncate text-slate-gray">
+                    Masuk sebagai <span className="text-ink-black">{user.email}</span>
+                  </span>
+                  {profile && (
+                    <span className="shrink-0 rounded-full bg-mist-gray px-3 py-1 text-xs font-medium text-ink-black">
+                      {profile.credit_balance} kredit
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={handleSignOut}
