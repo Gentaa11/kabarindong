@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from app.ml.dummy_predictor import DummySentimentPredictor
 from app.ml.predictor import SentimentPredictor
@@ -105,11 +105,11 @@ def load_predictor(
     hf_token: str | None = None,
 ) -> SentimentPredictor:
     """Factory that loads the configured SentimentPredictor implementation."""
-    backend = (model_backend or os.getenv("MODEL_BACKEND", "dummy")).strip().lower()
-    source = (model_source or os.getenv("MODEL_SOURCE", "local")).strip().lower()
-    local_dir = model_local_dir or os.getenv("MODEL_LOCAL_DIR", "./artifacts/svm")
-    repo = hf_model_repo if hf_model_repo is not None else os.getenv("HF_MODEL_REPO", "")
-    token = hf_token if hf_token is not None else os.getenv("HF_TOKEN", "")
+    backend = (model_backend or os.getenv("MODEL_BACKEND") or "dummy").strip().lower()
+    source = (model_source or os.getenv("MODEL_SOURCE") or "local").strip().lower()
+    local_dir = model_local_dir or os.getenv("MODEL_LOCAL_DIR") or "./artifacts/svm"
+    repo = hf_model_repo if hf_model_repo is not None else (os.getenv("HF_MODEL_REPO") or "")
+    token = hf_token if hf_token is not None else (os.getenv("HF_TOKEN") or "")
 
     if backend == "dummy":
         return DummySentimentPredictor()
@@ -128,7 +128,8 @@ def load_predictor(
             raise NotImplementedError(
                 "SvmSentimentPredictor is not implemented yet (scheduled for T19)."
             ) from exc
-        return SvmSentimentPredictor(model_path=model_path, metadata=metadata)
+        predictor = SvmSentimentPredictor(model_path=model_path, metadata=metadata)
+        return cast(SentimentPredictor, predictor)
 
     if backend == "indobert":
         raise NotImplementedError(
