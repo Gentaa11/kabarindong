@@ -1,5 +1,7 @@
 # Abaikan file dataset mentah lokal agar tidak melanggar hak cipta/lisensi di repo Public
 *.csv
 *.tsv
+*.xlsx
+*.json
 smsa/
 lexicon/
