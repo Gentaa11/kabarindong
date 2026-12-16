@@ -1,14 +1,26 @@
 import { getSupabaseClient, isSupabaseConfigured } from "./supabase";
 import type {
   AnalysisResponse,
+  ApiKeyMetadata,
+  ApprovePartnerRequest,
+  CreateApiKeyRequest,
+  CreateApiKeyResponse,
   CreateOrderRequest,
   ErrorCode,
   HealthResponse,
   OrderDetailResponse,
+  OrderStatus,
   OrderSummary,
+  OrganizationResponse,
+  OrganizationStatus,
+  PaginatedAdminOrdersResponse,
+  PaginatedAdminPartnersResponse,
+  PaginatedAuditLogsResponse,
   PaginatedHistoryResponse,
+  PartnerApplicationRequest,
   PlanItem,
   ProblemDetails,
+  RejectReasonRequest,
   SentimentLabel,
   TextAnalysisRequest,
   UrlAnalysisRequest,
@@ -337,5 +349,136 @@ export function confirmOrderPayment(
       formData,
       auth: true,
     }
+  );
+}
+
+/* ---------- Partner API Helpers ---------- */
+
+export function submitPartnerApplication(
+  payload: PartnerApplicationRequest
+): Promise<OrganizationResponse> {
+  return apiRequest<OrganizationResponse>("/partner/applications", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function getMyPartnerApplication(): Promise<OrganizationResponse> {
+  return apiRequest<OrganizationResponse>("/partner/applications/me", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function createPartnerApiKey(
+  payload: CreateApiKeyRequest
+): Promise<CreateApiKeyResponse> {
+  return apiRequest<CreateApiKeyResponse>("/partner/keys", {
+    method: "POST",
+    body: payload,
+    auth: true,
+  });
+}
+
+export function listPartnerApiKeys(): Promise<{ items: ApiKeyMetadata[] }> {
+  return apiRequest<{ items: ApiKeyMetadata[] }>("/partner/keys", {
+    method: "GET",
+    auth: true,
+  });
+}
+
+export function revokePartnerApiKey(keyId: string): Promise<ApiKeyMetadata> {
+  return apiRequest<ApiKeyMetadata>(
+    `/partner/keys/${encodeURIComponent(keyId)}`,
+    {
+      method: "DELETE",
+      auth: true,
+    }
+  );
+}
+
+/* ---------- Admin Helpers ---------- */
+
+export function listAdminOrders(params?: {
+  status?: OrderStatus;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedAdminOrdersResponse> {
+  const search = new URLSearchParams();
+  if (params?.status) search.set("status", params.status);
+  if (params?.page) search.set("page", String(params.page));
+  if (params?.page_size) search.set("page_size", String(params.page_size));
+  const qs = search.toString();
+  return apiRequest<PaginatedAdminOrdersResponse>(
+    `/admin/orders${qs ? `?${qs}` : ""}`,
+    { method: "GET", auth: true }
+  );
+}
+
+export function approveAdminOrder(orderId: string): Promise<OrderDetailResponse> {
+  return apiRequest<OrderDetailResponse>(
+    `/admin/orders/${encodeURIComponent(orderId)}/approve`,
+    { method: "POST", auth: true }
+  );
+}
+
+export function rejectAdminOrder(
+  orderId: string,
+  payload: RejectReasonRequest
+): Promise<OrderDetailResponse> {
+  return apiRequest<OrderDetailResponse>(
+    `/admin/orders/${encodeURIComponent(orderId)}/reject`,
+    { method: "POST", body: payload, auth: true }
+  );
+}
+
+export function listAdminPartners(params?: {
+  status?: OrganizationStatus;
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedAdminPartnersResponse> {
+  const search = new URLSearchParams();
+  if (params?.status) search.set("status", params.status);
+  if (params?.page) search.set("page", String(params.page));
+  if (params?.page_size) search.set("page_size", String(params.page_size));
+  const qs = search.toString();
+  return apiRequest<PaginatedAdminPartnersResponse>(
+    `/admin/partners${qs ? `?${qs}` : ""}`,
+    { method: "GET", auth: true }
+  );
+}
+
+export function approveAdminPartner(
+  orgId: string,
+  payload: ApprovePartnerRequest
+): Promise<OrganizationResponse> {
+  return apiRequest<OrganizationResponse>(
+    `/admin/partners/${encodeURIComponent(orgId)}/approve`,
+    { method: "POST", body: payload, auth: true }
+  );
+}
+
+export function rejectAdminPartner(
+  orgId: string,
+  payload: RejectReasonRequest
+): Promise<OrganizationResponse> {
+  return apiRequest<OrganizationResponse>(
+    `/admin/partners/${encodeURIComponent(orgId)}/reject`,
+    { method: "POST", body: payload, auth: true }
+  );
+}
+
+export function listAdminAuditLogs(params?: {
+  page?: number;
+  page_size?: number;
+}): Promise<PaginatedAuditLogsResponse> {
+  const search = new URLSearchParams();
+  if (params?.page) search.set("page", String(params.page));
+  if (params?.page_size) search.set("page_size", String(params.page_size));
+  const qs = search.toString();
+  return apiRequest<PaginatedAuditLogsResponse>(
+    `/admin/audit-logs${qs ? `?${qs}` : ""}`,
+    { method: "GET", auth: true }
   );
 }

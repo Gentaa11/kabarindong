@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AlertCircle, ArrowRight, ShieldCheck, X } from "lucide-react";
 import type { ErrorCode, ProblemDetails } from "@/lib/types";
 
@@ -72,6 +73,30 @@ export function ErrorBannerWithFallback({
                   Gunakan Input Teks Manual
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
+              </div>
+            )}
+
+            {problem.code === "INSUFFICIENT_CREDIT" && (
+              <div className="mt-4">
+                <Link
+                  href="/pricing/"
+                  className="inline-flex items-center gap-2 rounded-full bg-ink-black px-5 py-2.5 text-[14px] text-paper-white hover:opacity-90 transition"
+                >
+                  Beli Paket Kredit
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            )}
+
+            {problem.code === "UNAUTHORIZED" && (
+              <div className="mt-4">
+                <Link
+                  href="/login/"
+                  className="inline-flex items-center gap-2 rounded-full bg-ink-black px-5 py-2.5 text-[14px] text-paper-white hover:opacity-90 transition"
+                >
+                  Masuk ke Akun
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
               </div>
             )}
           </div>
