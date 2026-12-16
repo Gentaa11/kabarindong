@@ -1,0 +1,102 @@
+name: CI — Kabarindong
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.11
+        run: uv python install 3.11
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --dev --frozen
+
+      - name: Lint with ruff
+        working-directory: backend
+        run: uv run ruff check app tests
+
+      - name: Typecheck with mypy
+        working-directory: backend
+        run: uv run mypy app
+
+      - name: Run pytest with coverage >= 75%
+        working-directory: backend
+        env:
+          APP_ENV: test
+          MODEL_BACKEND: dummy
+        run: uv run pytest --cov=app --cov-fail-under=75
+
+  frontend-build:
+    name: Frontend (pnpm lint, build, typecheck)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: pnpm run lint
+
+      - name: Build static export
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://kabarindong-api.onrender.com
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy-key-for-ci-build
+        run: pnpm run build
+
+      - name: Typecheck frontend
+        working-directory: frontend
+        run: pnpm run typecheck
+
+  openapi-lint:
+    name: OpenAPI Contract Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Lint docs/openapi.yaml with Redocly
+        run: npx --yes @redocly/cli lint docs/openapi.yaml
+
+  # Catatan Tahap 0 (T23): Job `contract-test-newman` akan diaktifkan setelah
+  # `docs/postman/kabarindong.postman_collection.json` tersedia pada Gelombang 2.

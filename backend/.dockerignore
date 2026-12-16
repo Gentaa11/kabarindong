@@ -1,0 +1,17 @@
+# Jangan pernah menyalin rahasia lokal atau virtualenv ke dalam Docker image
+.env
+.env.*
+!.env.example
+
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+tests/
+*.log
