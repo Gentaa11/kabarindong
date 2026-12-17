@@ -55,7 +55,7 @@ jobs:
         working-directory: backend
         env:
           APP_ENV: test
-          MODEL_BACKEND: dummy
+          MODEL_BACKEND: svm
           TEST_DATABASE_URL: postgresql+psycopg://postgres:testpassword@127.0.0.1:5432/kabarindong_test
         run: uv run pytest --cov=app --cov-fail-under=75
 
@@ -155,7 +155,7 @@ jobs:
       - name: Run Newman contract tests against ephemeral FastAPI server
         env:
           APP_ENV: test
-          MODEL_BACKEND: dummy
+          MODEL_BACKEND: svm
           INTERNAL_CRON_SECRET: newman-ci-cron-secret
           DATABASE_URL: postgresql+psycopg://postgres:testpassword@127.0.0.1:5432/kabarindong_test
         run: bash tests/contract/run_newman.sh

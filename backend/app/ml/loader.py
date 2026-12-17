@@ -14,6 +14,7 @@ from app.ml.predictor import SentimentPredictor
 MODEL_FILENAME = "model.joblib"
 METADATA_FILENAME = "metadata.json"
 DEFAULT_HF_CACHE_DIR = Path("/tmp/kabarindong-models")
+DEFAULT_LOCAL_MODEL_DIR = Path(__file__).resolve().parents[2] / "artifacts" / "svm"
 
 
 def compute_sha256(file_path: Path, chunk_size: int = 65_536) -> str:
@@ -105,9 +106,11 @@ def load_predictor(
     hf_token: str | None = None,
 ) -> SentimentPredictor:
     """Factory that loads the configured SentimentPredictor implementation."""
-    backend = (model_backend or os.getenv("MODEL_BACKEND") or "dummy").strip().lower()
+    backend = (model_backend or os.getenv("MODEL_BACKEND") or "svm").strip().lower()
     source = (model_source or os.getenv("MODEL_SOURCE") or "local").strip().lower()
-    local_dir = model_local_dir or os.getenv("MODEL_LOCAL_DIR") or "./artifacts/svm"
+    local_dir = (
+        model_local_dir or os.getenv("MODEL_LOCAL_DIR") or str(DEFAULT_LOCAL_MODEL_DIR)
+    )
     repo = hf_model_repo if hf_model_repo is not None else (os.getenv("HF_MODEL_REPO") or "")
     token = hf_token if hf_token is not None else (os.getenv("HF_TOKEN") or "")
 
@@ -122,12 +125,8 @@ def load_predictor(
             hf_token=token or None,
         )
         model_path, metadata = verify_model_artifact(resolved_dir)
-        try:
-            from app.ml.svm_predictor import SvmSentimentPredictor  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise NotImplementedError(
-                "SvmSentimentPredictor is not implemented yet (scheduled for T19)."
-            ) from exc
+        from app.ml.svm_predictor import SvmSentimentPredictor
+
         predictor = SvmSentimentPredictor(model_path=model_path, metadata=metadata)
         return cast(SentimentPredictor, predictor)
 

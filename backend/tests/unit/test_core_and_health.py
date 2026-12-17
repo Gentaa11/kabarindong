@@ -75,8 +75,8 @@ def test_health_and_swagger_ui_endpoints() -> None:
         data = resp.json()
         assert data["status"] == "ok"
         assert data["database"] == "connected"
-        assert data["model_backend"] == "dummy"
-        assert data["model_version"].startswith("dummy-")
+        assert data["model_backend"] in {"svm", "dummy"}
+        assert data["model_version"].startswith(("svm-", "dummy-"))
         assert data["uptime_seconds"] >= 0
 
         docs_resp = client.get("/docs")
