@@ -1,0 +1,58 @@
+{
+  "model_version": "svm-linear-tfidf-v1.0",
+  "schema_format": "kabarindong-svm-bundle-v1",
+  "sha256": "d054b5e8d387d7920a3b8e7d3ab1f1c9570a95d1259f0df798a0ed7820687a23",
+  "artifact_size_mb": 2.605,
+  "trained_at": "2026-12-17T05:30:03.225447+00:00",
+  "dataset_version": "kabarindong-news-v2-final",
+  "train_samples": 2499,
+  "test_samples": 597,
+  "articles_eval_samples": 246,
+  "metrics_news_test": {
+    "f1_macro": 0.6906,
+    "accuracy": 0.6935,
+    "ci_95": [
+      0.6538,
+      0.7262
+    ],
+    "ece": 0.0366,
+    "brier": 0.4302
+  },
+  "metrics_articles_eval": {
+    "f1_macro_all_246": 0.6415,
+    "accuracy_all_246": 0.6545,
+    "f1_macro_holdout_123": 0.6037,
+    "ci_95_all_246": [
+      0.5833,
+      0.6979
+    ]
+  },
+  "hyperparameters": {
+    "algorithm": "CalibratedClassifierCV(LinearSVC)",
+    "train_domain": "news_only",
+    "C": 0.1,
+    "class_weight": "balanced",
+    "calibration_method": "sigmoid",
+    "calibration_cv": 5,
+    "word_ngram_range": [
+      1,
+      2
+    ],
+    "char_wb_ngram_range": [
+      3,
+      5
+    ],
+    "use_stemming": false,
+    "negation_tagging": true,
+    "aggregation_params": {
+      "w_title": 2.0,
+      "w_lead": 2.0,
+      "w_body": 1.0,
+      "tau": 0.15,
+      "iota": 0.1,
+      "low_conf_margin": 0.05,
+      "low_conf_max_prob": 0.6,
+      "mixed_threshold": 0.3
+    }
+  }
+}

@@ -44,7 +44,7 @@ no_implicit_optional = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["Sastrawi.*", "trafilatura.*", "lingua.*"]
+module = ["Sastrawi.*", "trafilatura.*", "lingua.*", "joblib.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

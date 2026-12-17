@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 SentimentLabel = Literal["positive", "neutral", "negative"]
 
@@ -52,6 +52,16 @@ class SentimentPredictor(ABC):
     @abstractmethod
     def model_backend(self) -> str:
         """Backend family identifier: 'dummy', 'svm', or 'indobert'."""
+
+    @property
+    def aggregation_params(self) -> Any | None:
+        """Optional model-specific AG-3 aggregation parameters loaded from artifact bundle."""
+        return None
+
+    @property
+    def article_confidence_calibrator(self) -> Any | None:
+        """Optional article-level isotonic confidence calibrator loaded from artifact bundle."""
+        return None
 
     @abstractmethod
     def predict_sentences(

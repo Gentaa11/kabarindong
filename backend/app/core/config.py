@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = Field(default="")
 
     # Machine Learning Model
-    MODEL_BACKEND: Literal["dummy", "svm", "indobert"] = "dummy"
+    MODEL_BACKEND: Literal["dummy", "svm", "indobert"] = "svm"
     MODEL_SOURCE: Literal["local", "hf_hub"] = "local"
     MODEL_LOCAL_DIR: str = "./artifacts/svm"
     HF_MODEL_REPO: str = ""

@@ -162,10 +162,16 @@ def analyze_article(
     predictions, explainability = predictor.predict_sentences(raw_texts, has_title=has_title)
 
     # K1: Article sentiment summary (Net Tone AG-3)
+    effective_params = params if params is not None else predictor.aggregation_params
+    effective_calibrator = (
+        article_calibrator
+        if article_calibrator is not None
+        else predictor.article_confidence_calibrator
+    )
     sentiment = aggregate_article(
         predictions,
-        params=params,
-        article_calibrator=article_calibrator,
+        params=effective_params,
+        article_calibrator=effective_calibrator,
     )
 
     # K2: Sentence distribution
