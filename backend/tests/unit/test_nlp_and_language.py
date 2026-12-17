@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.nlp.preprocess import (
     NEGATION_WORDS,
+    load_slang_dict,
     load_stopwords_id,
     load_stopwords_news,
     preprocess_for_svm,
@@ -90,6 +91,76 @@ def test_segment_article_assigns_title_lead_and_body_roles() -> None:
 def test_stopwords_exclude_all_negation_words() -> None:
     assert NEGATION_WORDS.isdisjoint(load_stopwords_id())
     assert NEGATION_WORDS.isdisjoint(load_stopwords_news())
+
+
+def test_curated_slang_dict_preserves_formal_news_vocabulary_and_normalizes_colloquial() -> None:
+    slang_dict = load_slang_dict()
+    assert len(slang_dict) >= 250
+
+    # Formal Indonesian news words & institutional acronyms MUST NOT be corrupted by slang_dict
+    protected_formal_words = {
+        "ri",
+        "bi",
+        "as",
+        "uu",
+        "ma",
+        "mk",
+        "kpk",
+        "polri",
+        "bmkg",
+        "bumn",
+        "umkm",
+        "ihsg",
+        "apbn",
+        "presiden",
+        "menteri",
+        "polisi",
+        "rupiah",
+        "inflasi",
+        "korupsi",
+        "banjir",
+        "gempa",
+        "ekonomi",
+        "pemerintah",
+        "berhasil",
+        "menang",
+        "kalah",
+        "tewas",
+        "korban",
+        "nampak",
+        "tidak",
+        "bukan",
+        "belum",
+    }
+    assert protected_formal_words.isdisjoint(slang_dict.keys())
+
+    # Curated colloquial terms from kamus-alay normalize cleanly
+    assert slang_dict["ngobrol"] == "mengobrol"
+    assert slang_dict["nyesel"] == "menyesal"
+    assert slang_dict["engga"] == "tidak"
+    assert slang_dict["jendral"] == "jenderal"
+    assert "tidak" in preprocess_for_svm("Warga engga setuju dan nyesel lihat kebijakan ini")
+
+
+def test_stopwords_news_protects_sentiment_keywords() -> None:
+    sw_news = load_stopwords_news()
+    assert len(sw_news) >= 150
+    sentiment_words = {
+        "berhasil",
+        "menang",
+        "juara",
+        "bantuan",
+        "pulih",
+        "korupsi",
+        "banjir",
+        "tewas",
+        "anjlok",
+        "gagal",
+        "kalah",
+        "protes",
+        "kritik",
+    }
+    assert sentiment_words.isdisjoint(sw_news)
 
 
 def test_preprocess_for_svm_preserves_negation_slang_and_uses_lru_cache() -> None:
