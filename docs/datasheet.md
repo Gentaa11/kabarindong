@@ -97,7 +97,7 @@ Dataset final disimpan lokal pada `ml/data/final/` (diabaikan oleh `ml/data/.git
 ## 5. Kurasi Sumber Daya NLP (`T18`)
 
 - **`backend/app/nlp/resources/slang_dict.json` (323 entri):** Diperluas melalui impor tersaring ketat dari *Colloquial Indonesian Lexicon* (`nasalsabila/kamus-alay`, Salsabila et al., 2018). Setiap entri baru wajib memiliki padanan KBBI (`In-dictionary == 1`), tidak termasuk kamus kata dasar baku Sastrawi maupun stopword/negasi, dan tidak bentrok dengan singkatan/kosakata berita formal.
-- **`backend/app/nlp/resources/stopwords_news.txt` (169 kata):** Dipoles khusus untuk Jalur 2 Visualisasi Leksikal K7 berdasarkan temuan frekuensi kata jurnalistik non-informatif dari `ml/notebooks/01_eda_news_dataset.ipynb`, dengan jaminan 0 irisan terhadap `NEGATION_WORDS` maupun kata sentimen kunci.
+- **`backend/app/nlp/resources/stopwords_news.txt` (169 kata):** Dipoles khusus untuk Jalur 2 Visualisasi Leksikal K7 berdasarkan temuan frekuensi kata jurnalistik non-informatif dari `ml/notebooks/01_kabarindong_nlp_full_pipeline.ipynb`, dengan jaminan 0 irisan terhadap `NEGATION_WORDS` maupun kata sentimen kunci.
 
 ---
 
@@ -116,3 +116,5 @@ Mengacu pada audit lengkap di [ml/data/licenses.md](../ml/data/licenses.md):
 1. **Cakupan Waktu:** Mayoritas artikel arsip berasal dari 2018–2023 dan dilengkapi 357 artikel 2026; topik baru pasca-2026 dapat memunculkan istilah/entitas baru (*out-of-vocabulary*) sehingga perlu pembaruan berkala.
 2. **Sarkasme & Konteks Antar-Kalimat:** Model klasik berbasis TF-IDF + Linear SVM menilai kalimat secara independen sehingga kalimat sarkastik halus atau sangat bergantung pada paragraf sebelumnya masih menjadi tantangan utama (solusi jangka panjang: *fine-tuning* IndoBERT di Upgrade 3 memakai kolom `raw_text` yang sudah dijaga utuh).
 3. **Pembatasan Komersial:** Karena sebagian korpus latih berasal dari dataset berlisensi `CC-BY-NC 4.0`, model yang dilatih dari korpus ini ditujukan untuk evaluasi akademik PjBL dan purwarupa non-komersial.
+4. **Artefak Teks Tautan Hilang dari Arsip Sumber (~4%):** Sekitar 4% kalimat pada arsip berita lama (`train.csv`: 86/2.124; `test_news.csv`: 24/597) memiliki tanda kurung kosong `( )` atau spasi sebelum tanda baca akibat kata bertautan (*hyperlink*) yang sudah terhapus sejak korpus mentah `iqballx/indonesian_news_datasets`. Baris tersebut sengaja dipertahankan demi menjaga keutuhan data uji dan merepresentasikan kondisi teks hasil ekstraksi web nyata.
+5. **Deduplikasi Pembanding IndoNLU SmSA:** Audit kebersihan menemukan 67 baris duplikat internal dan 14 kalimat yang muncul sekaligus pada `train_preprocess.tsv` dan `valid_preprocess.tsv` (0 irisan terhadap `test_preprocess.tsv`). Seluruh 81 baris tersebut disaring dari set latih SmSA pada `ml/notebooks/01_kabarindong_nlp_full_pipeline.ipynb` (`11.000` → `10.919` baris unik bersih) sebelum pemodelan.
