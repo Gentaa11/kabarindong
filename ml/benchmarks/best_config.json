@@ -1,0 +1,136 @@
+{
+  "notebook_sklearn_version": "1.6.1",
+  "notebook_python_version": "3.13.18",
+  "winner": {
+    "scenario_id": "news_only",
+    "scenario_name": "Berita Saja",
+    "algorithm": "linear_svm",
+    "algo_name": "Linear SVM",
+    "class_weight": null,
+    "use_stemming": false,
+    "negation_tagging": false,
+    "word_ngram_range": [
+      1,
+      1
+    ],
+    "use_char_wb": true,
+    "char_wb_ngram_range": [
+      3,
+      5
+    ],
+    "hyperparameters": {
+      "C": 0.1,
+      "calibration_method": "sigmoid",
+      "calibration_cv": 5
+    }
+  },
+  "metrics": {
+    "val_news_macro_f1_pct": 74.83,
+    "test_news_597": {
+      "accuracy": 69.68,
+      "precision_macro": 69.72,
+      "recall_macro": 69.94,
+      "macro_f1": 69.39,
+      "f1_neg": 71.1,
+      "f1_neu": 62.2,
+      "f1_pos": 74.88,
+      "roc_auc": 84.64,
+      "ece": 0.0345,
+      "brier": 0.436
+    },
+    "test_smsa_500": {
+      "accuracy": 46.2,
+      "precision_macro": 47.58,
+      "recall_macro": 47.15,
+      "macro_f1": 45.14,
+      "f1_neg": 52.99,
+      "f1_neu": 33.09,
+      "f1_pos": 49.34,
+      "roc_auc": 65.61,
+      "ece": 0.0584,
+      "brier": 0.6423
+    },
+    "articles_246_default_trd": {
+      "accuracy_pct": 63.82,
+      "macro_f1_pct": 63.26,
+      "ci_95": "[57.30%, 69.12%]"
+    },
+    "articles_246_5fold_oof_fair": {
+      "accuracy_pct": 63.01,
+      "macro_f1_pct": 62.52,
+      "ci_95": "[56.31%, 68.32%]"
+    }
+  },
+  "production_aggregation_params": {
+    "w_title": 1.5,
+    "w_lead": 2.0,
+    "w_body": 1.0,
+    "tau": 0.2,
+    "iota": 0.05,
+    "low_conf_margin": 0.05,
+    "low_conf_max_prob": 0.6,
+    "mixed_threshold": 0.3
+  },
+  "fold_ag3_stability": [
+    {
+      "Fold": "Fold 1",
+      "Jumlah Latih": 196,
+      "Jumlah Uji": 50,
+      "w_title": 3.0,
+      "w_lead": 2.0,
+      "tau": 0.2,
+      "iota": 0.05,
+      "Dev Macro-F1 (%)": 64.44,
+      "Uji Fold Macro-F1 (%)": 61.59,
+      "Uji Fold Acc (%)": 62.0
+    },
+    {
+      "Fold": "Fold 2",
+      "Jumlah Latih": 197,
+      "Jumlah Uji": 49,
+      "w_title": 3.0,
+      "w_lead": 2.0,
+      "tau": 0.2,
+      "iota": 0.05,
+      "Dev Macro-F1 (%)": 67.77,
+      "Uji Fold Macro-F1 (%)": 48.43,
+      "Uji Fold Acc (%)": 48.98
+    },
+    {
+      "Fold": "Fold 3",
+      "Jumlah Latih": 197,
+      "Jumlah Uji": 49,
+      "w_title": 1.5,
+      "w_lead": 2.0,
+      "tau": 0.2,
+      "iota": 0.05,
+      "Dev Macro-F1 (%)": 62.2,
+      "Uji Fold Macro-F1 (%)": 73.27,
+      "Uji Fold Acc (%)": 73.47
+    },
+    {
+      "Fold": "Fold 4",
+      "Jumlah Latih": 197,
+      "Jumlah Uji": 49,
+      "w_title": 1.5,
+      "w_lead": 2.0,
+      "tau": 0.2,
+      "iota": 0.05,
+      "Dev Macro-F1 (%)": 63.2,
+      "Uji Fold Macro-F1 (%)": 69.25,
+      "Uji Fold Acc (%)": 69.39
+    },
+    {
+      "Fold": "Fold 5",
+      "Jumlah Latih": 197,
+      "Jumlah Uji": 49,
+      "w_title": 1.5,
+      "w_lead": 2.0,
+      "tau": 0.2,
+      "iota": 0.05,
+      "Dev Macro-F1 (%)": 65.68,
+      "Uji Fold Macro-F1 (%)": 58.56,
+      "Uji Fold Acc (%)": 61.22
+    }
+  ]
+}

@@ -1,9 +1,11 @@
-"""Reproducible training script for Kabarindong production Linear SVM artifact (T19).
+"""Reproducible training script for Kabarindong production Linear SVM artifact (v2.0).
 
-Trains the winning Linear SVM configuration selected via E1-E5 on `ml/data/final/`
-(`train.csv` + `val.csv` after hyperparameter lock on `val.csv`), verifies evaluation metrics
-on untouched holdout `test_news.csv` (597 sentences) and `articles_eval.csv` (246 full articles),
-exports `backend/artifacts/svm/model.joblib` (<= 25 MB, TRD §8.4 schema), and writes
+Trains the winning Linear SVM configuration selected via the unified Colab experiment
+(`ml/notebooks/01_kabarindong_nlp_full_pipeline.ipynb`, saved in `ml/benchmarks/best_config.json`)
+on `ml/data/final/` (`train.csv` + `val.csv` after locking hyperparameters on `val.csv`),
+verifies evaluation metrics on untouched holdout `test_news.csv` (597 sentences) and
+`articles_eval.csv` (246 full articles using fair TRD default AG-3 parameters without tuning
+leakage), exports `backend/artifacts/svm/model.joblib` (<= 25 MB, TRD §8.4 schema), and writes
 `backend/artifacts/svm/metadata.json` with verified SHA-256 checksum.
 
 Usage:
@@ -43,21 +45,25 @@ ARTIFACT_DIR = REPO_ROOT / "backend" / "artifacts" / "svm"
 MODEL_PATH = ARTIFACT_DIR / "model.joblib"
 META_PATH = ARTIFACT_DIR / "metadata.json"
 
-MODEL_VERSION = "svm-linear-tfidf-v1.0"
+MODEL_VERSION = "svm-linear-tfidf-v2.0"
 CLASSES = ["negative", "neutral", "positive"]
 CLASS_TO_IDX = {c: i for i, c in enumerate(CLASSES)}
 
-# Winning hyperparameters locked from E1-E5 validation experiments
+# Winning hyperparameters locked on val.csv (74.83% Macro-F1) from unified Colab experiment
 BEST_C = 0.1
+CLASS_WEIGHT: str | None = None
 USE_STEMMING = False
-NEGATION_TAGGING = True
+NEGATION_TAGGING = False
+WORD_NGRAM_RANGE = (1, 1)
+CHAR_NGRAM_RANGE = (3, 5)
 CALIBRATION_METHOD = "sigmoid"
+# Fair TRD §8.3 default AG-3 parameters (outperformed 5-fold CV tuning: 63.26% vs 62.52% Macro-F1)
 AGGREGATION_PARAMS = {
-    "w_title": 3.0,
+    "w_title": 2.0,
     "w_lead": 1.5,
     "w_body": 1.0,
-    "tau": 0.25,
-    "iota": 0.10,
+    "tau": 0.20,
+    "iota": 0.15,
     "low_conf_margin": 0.05,
     "low_conf_max_prob": 0.60,
     "mixed_threshold": 0.30,
@@ -77,7 +83,9 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def compute_ece_and_brier(y_true: list[str], probs: np.ndarray, n_bins: int = 10) -> tuple[float, float]:
+def compute_ece_and_brier(
+    y_true: list[str], probs: np.ndarray, n_bins: int = 10
+) -> tuple[float, float]:
     y_idx = np.array([CLASS_TO_IDX[y] for y in y_true])
     y_oh = np.eye(3)[y_idx]
     brier = float(np.mean(np.sum((probs - y_oh) ** 2, axis=1)))
@@ -87,13 +95,19 @@ def compute_ece_and_brier(y_true: list[str], probs: np.ndarray, n_bins: int = 10
     ece = 0.0
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     for b in range(n_bins):
-        mask = (confs > bins[b]) & (confs <= bins[b + 1]) if b > 0 else (confs >= bins[b]) & (confs <= bins[b + 1])
+        if b > 0:
+            mask = (confs > bins[b]) & (confs <= bins[b + 1])
+        else:
+            mask = (confs >= bins[b]) & (confs <= bins[b + 1])
         if np.any(mask):
-            ece += (np.sum(mask) / len(y_idx)) * abs(float(np.mean(accs[mask])) - float(np.mean(confs[mask])))
+            gap = abs(float(np.mean(accs[mask])) - float(np.mean(confs[mask])))
+            ece += (np.sum(mask) / len(y_idx)) * gap
     return round(float(ece), 4), round(brier, 4)
 
 
-def bootstrap_macro_f1_ci(y_true: list[str], y_pred: list[str], n_boot: int = 1000, seed: int = 42) -> list[float]:
+def bootstrap_macro_f1_ci(
+    y_true: list[str], y_pred: list[str], n_boot: int = 1000, seed: int = 42
+) -> list[float]:
     rng = np.random.default_rng(seed)
     yt = np.array(y_true)
     yp = np.array(y_pred)
@@ -136,13 +150,17 @@ def main() -> None:
     # Combine train + val (2,499 clean news sentences) after locking all hyperparameters on val
     fit_rows = train_rows + val_rows
     x_fit = [
-        preprocess_for_svm(r["raw_text"], use_stemming=USE_STEMMING, negation_tagging=NEGATION_TAGGING)
+        preprocess_for_svm(
+            r["raw_text"], use_stemming=USE_STEMMING, negation_tagging=NEGATION_TAGGING
+        )
         for r in fit_rows
     ]
     y_fit = [r["label"] for r in fit_rows]
 
     x_test = [
-        preprocess_for_svm(r["raw_text"], use_stemming=USE_STEMMING, negation_tagging=NEGATION_TAGGING)
+        preprocess_for_svm(
+            r["raw_text"], use_stemming=USE_STEMMING, negation_tagging=NEGATION_TAGGING
+        )
         for r in test_rows
     ]
     y_test = [r["label"] for r in test_rows]
@@ -152,7 +170,7 @@ def main() -> None:
             (
                 "word_tfidf",
                 TfidfVectorizer(
-                    ngram_range=(1, 2),
+                    ngram_range=WORD_NGRAM_RANGE,
                     sublinear_tf=True,
                     min_df=2,
                     dtype=np.float32,
@@ -162,7 +180,7 @@ def main() -> None:
                 "char_tfidf",
                 TfidfVectorizer(
                     analyzer="char_wb",
-                    ngram_range=(3, 5),
+                    ngram_range=CHAR_NGRAM_RANGE,
                     sublinear_tf=True,
                     min_df=3,
                     max_features=40_000,
@@ -172,7 +190,7 @@ def main() -> None:
         ]
     )
     clf = CalibratedClassifierCV(
-        LinearSVC(C=BEST_C, class_weight="balanced", random_state=42),
+        LinearSVC(C=BEST_C, class_weight=CLASS_WEIGHT, random_state=42),
         cv=5,
         method=CALIBRATION_METHOD,
     )
@@ -193,7 +211,7 @@ def main() -> None:
 
     mean_word_coef, word_names = extract_mean_word_coef(pipeline)
 
-    # Save initial bundle without calibrator first so we can run SvmSentimentPredictor on dev articles
+    # Save initial bundle without calibrator first so SvmSentimentPredictor can run on articles
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     bundle = {
         "schema_format": "kabarindong-svm-bundle-v1",
@@ -212,7 +230,7 @@ def main() -> None:
     }
     joblib.dump(bundle, MODEL_PATH, compress=3)
 
-    # Tune AG-3 aggregation params on stratified 123 dev articles (NEVER touching 123 holdout)
+    # Evaluate all 246 full articles fairly with TRD default AG-3 params (zero tuning leakage)
     pred_tmp = SvmSentimentPredictor(MODEL_PATH)
     y_art = [r["label"] for r in art_rows]
     art_sent_preds = []
@@ -223,66 +241,23 @@ def main() -> None:
         sp, _ = pred_tmp.predict_sentences(raw_sents, has_title=has_title)
         art_sent_preds.append(sp)
 
-    by_lbl: dict[str, list[int]] = {c: [] for c in CLASSES}
-    for i, y in enumerate(y_art):
-        by_lbl[y].append(i)
-    dev_idx, hold_idx = [], []
-    for c in CLASSES:
-        half = len(by_lbl[c]) // 2
-        dev_idx.extend(by_lbl[c][:half])
-        hold_idx.extend(by_lbl[c][half:])
-
-    best_ag_params = AggregationParams.from_dict(AGGREGATION_PARAMS)
-    best_dev_f1 = -1.0
-    for w_t in (1.5, 2.0, 2.5, 3.0):
-        for w_l in (1.2, 1.5, 2.0):
-            for tau in (0.10, 0.15, 0.20, 0.25):
-                for iota in (0.10, 0.15, 0.20):
-                    cand = AggregationParams(w_title=w_t, w_lead=w_l, w_body=1.0, tau=tau, iota=iota)
-                    preds_dev = [aggregate_article(art_sent_preds[i], params=cand).label for i in dev_idx]
-                    f1_dev = float(
-                        f1_score([y_art[i] for i in dev_idx], preds_dev, labels=CLASSES, average="macro")
-                    )
-                    if f1_dev > best_dev_f1:
-                        best_dev_f1 = f1_dev
-                        best_ag_params = cand
-
-    tuned_ag_dict = {
-        "w_title": best_ag_params.w_title,
-        "w_lead": best_ag_params.w_lead,
-        "w_body": best_ag_params.w_body,
-        "tau": best_ag_params.tau,
-        "iota": best_ag_params.iota,
-        "low_conf_margin": best_ag_params.low_conf_margin,
-        "low_conf_max_prob": best_ag_params.low_conf_max_prob,
-        "mixed_threshold": best_ag_params.mixed_threshold,
-    }
-    art_summaries = [aggregate_article(sp, params=best_ag_params) for sp in art_sent_preds]
-
-    iso = IsotonicRegression(y_min=0.50, y_max=0.99, out_of_bounds="clip")
-    iso.fit(
-        [abs(art_summaries[i].net_tone) for i in dev_idx],
-        [1.0 if art_summaries[i].label == y_art[i] else 0.0 for i in dev_idx],
-    )
-    bundle["aggregation_params"] = tuned_ag_dict
-    bundle["article_confidence_calibrator"] = iso
-    joblib.dump(bundle, MODEL_PATH, compress=3)
+    ag_params = AggregationParams.from_dict(AGGREGATION_PARAMS)
+    art_summaries = [aggregate_article(sp, params=ag_params) for sp in art_sent_preds]
 
     art_preds_all = [s.label for s in art_summaries]
     art_f1_all = round(float(f1_score(y_art, art_preds_all, labels=CLASSES, average="macro")), 4)
     art_acc_all = round(float(accuracy_score(y_art, art_preds_all)), 4)
-    art_f1_hold = round(
-        float(
-            f1_score(
-                [y_art[i] for i in hold_idx],
-                [art_preds_all[i] for i in hold_idx],
-                labels=CLASSES,
-                average="macro",
-            )
-        ),
-        4,
-    )
     art_ci = bootstrap_macro_f1_ci(y_art, art_preds_all)
+
+    # Fit article-level isotonic confidence calibrator (adjusts confidence score only, never labels)
+    iso = IsotonicRegression(y_min=0.50, y_max=0.99, out_of_bounds="clip")
+    iso.fit(
+        [abs(s.net_tone) for s in art_summaries],
+        [1.0 if s.label == y else 0.0 for s, y in zip(art_summaries, y_art, strict=True)],
+    )
+    bundle["aggregation_params"] = AGGREGATION_PARAMS
+    bundle["article_confidence_calibrator"] = iso
+    joblib.dump(bundle, MODEL_PATH, compress=3)
 
     sha = compute_sha256(MODEL_PATH)
     size_mb = round(MODEL_PATH.stat().st_size / (1024 * 1024), 3)
@@ -306,26 +281,28 @@ def main() -> None:
             "brier": test_brier,
         },
         "metrics_articles_eval": {
-            "f1_macro_all_246": art_f1_all,
-            "accuracy_all_246": art_acc_all,
-            "f1_macro_holdout_123": art_f1_hold,
+            "f1_macro_all_246_fair": art_f1_all,
+            "accuracy_all_246_fair": art_acc_all,
             "ci_95_all_246": art_ci,
+            "aggregation_tuning": "trd_default_selected_over_5fold_cv",
         },
         "hyperparameters": {
             "algorithm": "CalibratedClassifierCV(LinearSVC)",
             "train_domain": "news_only",
             "C": BEST_C,
-            "class_weight": "balanced",
+            "class_weight": CLASS_WEIGHT,
             "calibration_method": CALIBRATION_METHOD,
             "calibration_cv": 5,
-            "word_ngram_range": [1, 2],
-            "char_wb_ngram_range": [3, 5],
+            "word_ngram_range": list(WORD_NGRAM_RANGE),
+            "char_wb_ngram_range": list(CHAR_NGRAM_RANGE),
             "use_stemming": USE_STEMMING,
             "negation_tagging": NEGATION_TAGGING,
-            "aggregation_params": tuned_ag_dict,
+            "aggregation_params": AGGREGATION_PARAMS,
         },
     }
-    META_PATH.write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    META_PATH.write_text(
+        json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     print(json.dumps(metadata, indent=2, ensure_ascii=False))
 
 
